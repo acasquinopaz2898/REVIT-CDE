@@ -1,0 +1,20 @@
+# Build outputs
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+
+# Runtime local storage & Revit temp models
+**/cde_storage/
+*.rvt
+*.rfa
+*.rte
+*.zip
+
+# Large local tunnel binary (not needed for Railway/Render)
+tools/
+
+# Keep compiled plugin bundle for cloud Auto-Update
+!plugin_bundle/
+!plugin_bundle/*.dll

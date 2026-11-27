@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+.vs/
+.git/
+tools/
+src/RevitCDE.Plugin/
+src/RevitCDE.Loader/
+src/RevitCDE.Installer/
+cde_storage/
+*.rvt
+*.zip

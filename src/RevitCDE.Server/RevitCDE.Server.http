@@ -1,0 +1,6 @@
+@RevitCDE.Server_HostAddress = http://localhost:5117
+
+GET {{RevitCDE.Server_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

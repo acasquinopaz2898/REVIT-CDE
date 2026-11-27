@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: checkin-openbim-cde
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    envVars:
+      - key: CdeStorage__RootPath
+        value: /data/cde_storage
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+    disk:
+      name: cde-storage
+      mountPath: /data
+      sizeGB: 20

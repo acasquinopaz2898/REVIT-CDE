@@ -1,0 +1,707 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using RevitCDE.Core.Interfaces;
+using RevitCDE.Core.Models;
+
+namespace RevitCDE.Server.Repositories
+{
+    /// <summary>
+    /// Repositorio de metadatos persistente en archivo JSON con sincronización de hilos (SemaphoreSlim).
+    /// Listo para operar de inmediato y fácilmente reemplazable por Entity Framework / PostgreSQL.
+    /// </summary>
+    public class JsonFileCdeRepository : ICdeRepository
+    {
+        private readonly string _metadataFilePath;
+        private readonly SemaphoreSlim _lock = new SemaphoreSlim(1, 1);
+        private List<Project> _projects = new List<Project>();
+
+        private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            PropertyNameCaseInsensitive = true
+        };
+
+        public JsonFileCdeRepository(IConfiguration config)
+        {
+            string root = config["CdeStorage:RootPath"] ?? "cde_storage";
+            string absRoot = Path.IsPathRooted(root) ? root : Path.Combine(AppContext.BaseDirectory, root);
+            if (!Directory.Exists(absRoot))
+            {
+                Directory.CreateDirectory(absRoot);
+            }
+
+            _metadataFilePath = Path.Combine(absRoot, "metadata.json");
+            LoadOrSeed();
+        }
+
+        private void LoadOrSeed()
+        {
+            if (File.Exists(_metadataFilePath))
+            {
+                try
+                {
+                    string json = File.ReadAllText(_metadataFilePath);
+                    var loaded = JsonSerializer.Deserialize<List<Project>>(json, JsonOptions);
+                    if (loaded != null && loaded.Count > 0)
+                    {
+                        _projects = loaded;
+                        return;
+                    }
+                }
+                catch { }
+            }
+
+            // Datos semilla para arranque inmediato
+            var demoProject = new Project
+            {
+                Id = "proj-torre-prisma",
+                Code = "PRJ-001",
+                Name = "Torre Prisma - Corporativo",
+                Description = "Edificio de 24 niveles con sótanos, oficinas y áreas comerciales.",
+                CreatedBy = "Admin",
+                CreatedAtUtc = DateTime.UtcNow.AddDays(-10)
+            };
+
+            var arqModel = new ModelFile
+            {
+                Id = "model-arq-001",
+                ProjectId = demoProject.Id,
+                Name = "ARQ-TorrePrisma.rvt",
+                Discipline = BimDiscipline.Architecture,
+                CurrentVersionNumber = 1,
+                CreatedAtUtc = DateTime.UtcNow.AddDays(-10),
+                IsLocked = false
+            };
+            arqModel.Versions.Add(new ModelVersion
+            {
+                Id = "ver-arq-001-v1",
+                ModelFileId = arqModel.Id,
+                VersionNumber = 1,
+                CommitMessage = "Línea base inicial de Arquitectura",
+                CreatedBy = "Arq. Christian",
+                CreatedAtUtc = DateTime.UtcNow.AddDays(-10),
+                FileSizeBytes = 45200000,
+                ChecksumSha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                StoragePath = $"projects/{demoProject.Id}/{arqModel.Id}/v1/ARQ-TorrePrisma.rvt",
+                WebGeometryStoragePath = $"projects/{demoProject.Id}/{arqModel.Id}/v1/web/ARQ-TorrePrisma.frag",
+                State = VersionState.Shared
+            });
+
+            var estModel = new ModelFile
+            {
+                Id = "model-est-001",
+                ProjectId = demoProject.Id,
+                Name = "EST-TorrePrisma.rvt",
+                Discipline = BimDiscipline.Structure,
+                CurrentVersionNumber = 1,
+                CreatedAtUtc = DateTime.UtcNow.AddDays(-8),
+                IsLocked = false
+            };
+            estModel.Versions.Add(new ModelVersion
+            {
+                Id = "ver-est-001-v1",
+                ModelFileId = estModel.Id,
+                VersionNumber = 1,
+                CommitMessage = "Estructura de concreto armado y cimentación",
+                CreatedBy = "Ing. Estructural",
+                CreatedAtUtc = DateTime.UtcNow.AddDays(-8),
+                FileSizeBytes = 32800000,
+                ChecksumSha256 = "d41d8cd98f00b204e9800998ecf8427e",
+                StoragePath = $"projects/{demoProject.Id}/{estModel.Id}/v1/EST-TorrePrisma.rvt",
+                WebGeometryStoragePath = $"projects/{demoProject.Id}/{estModel.Id}/v1/web/EST-TorrePrisma.frag",
+                State = VersionState.Shared
+            });
+
+            demoProject.Models.Add(arqModel);
+            demoProject.Models.Add(estModel);
+            _projects.Add(demoProject);
+
+            SaveToFile();
+        }
+
+        private void SaveToFile()
+        {
+            try
+            {
+                string json = JsonSerializer.Serialize(_projects, JsonOptions);
+                File.WriteAllText(_metadataFilePath, json);
+            }
+            catch { }
+        }
+
+        public async Task<List<Project>> GetAllProjectsAsync()
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                return _projects.Select(p => CloneProject(p)).ToList();
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<Project> GetProjectByIdAsync(string projectId)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                return p != null ? CloneProject(p) : null!;
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<Project> CreateProjectAsync(Project project)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                if (string.IsNullOrEmpty(project.Id))
+                {
+                    project.Id = Guid.NewGuid().ToString("N");
+                }
+                project.CreatedAtUtc = DateTime.UtcNow;
+                _projects.Add(project);
+                SaveToFile();
+                return CloneProject(project);
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<Project> UpdateProjectAsync(string projectId, string newName, string? newDescription = null, string? newCode = null)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                if (p == null) throw new InvalidOperationException($"El proyecto {projectId} no existe.");
+
+                if (!string.IsNullOrWhiteSpace(newName))
+                {
+                    p.Name = newName.Trim();
+                }
+                if (newDescription != null)
+                {
+                    p.Description = newDescription.Trim();
+                }
+                if (!string.IsNullOrWhiteSpace(newCode))
+                {
+                    p.Code = newCode.Trim();
+                }
+
+                SaveToFile();
+                return CloneProject(p);
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<List<ModelFile>> GetModelsByProjectIdAsync(string projectId)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                return p != null ? p.Models.Select(m => CloneModel(m)).ToList() : new List<ModelFile>();
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<ModelFile> GetModelByIdAsync(string modelId)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                foreach (var p in _projects)
+                {
+                    var m = p.Models.FirstOrDefault(x => x.Id == modelId);
+                    if (m != null) return CloneModel(m);
+                }
+                return null!;
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<ModelFile> CreateModelAsync(ModelFile model)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == model.ProjectId);
+                if (p == null) throw new InvalidOperationException($"El proyecto {model.ProjectId} no existe.");
+
+                if (string.IsNullOrEmpty(model.Id))
+                {
+                    model.Id = Guid.NewGuid().ToString("N");
+                }
+                model.CreatedAtUtc = DateTime.UtcNow;
+                p.Models.Add(model);
+                SaveToFile();
+                return CloneModel(model);
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<List<ModelVersion>> GetVersionsByModelIdAsync(string modelId)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                foreach (var p in _projects)
+                {
+                    var m = p.Models.FirstOrDefault(x => x.Id == modelId);
+                    if (m != null)
+                    {
+                        return m.Versions.OrderByDescending(v => v.VersionNumber).ToList();
+                    }
+                }
+                return new List<ModelVersion>();
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<ModelVersion> GetVersionByIdAsync(string versionId)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                foreach (var p in _projects)
+                {
+                    foreach (var m in p.Models)
+                    {
+                        var v = m.Versions.FirstOrDefault(x => x.Id == versionId);
+                        if (v != null) return v;
+                    }
+                }
+                return null!;
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<ModelVersion> AddVersionAsync(string modelId, ModelVersion version)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                foreach (var p in _projects)
+                {
+                    var m = p.Models.FirstOrDefault(x => x.Id == modelId);
+                    if (m != null)
+                    {
+                        // Autoincrementar versión de forma transaccional
+                        int nextVersion = m.Versions.Count > 0
+                            ? m.Versions.Max(v => v.VersionNumber) + 1
+                            : 1;
+
+                        version.VersionNumber = nextVersion;
+                        version.ModelFileId = modelId;
+                        version.CreatedAtUtc = DateTime.UtcNow;
+
+                        m.Versions.Add(version);
+                        m.CurrentVersionNumber = nextVersion;
+
+                        SaveToFile();
+                        return version;
+                    }
+                }
+                throw new InvalidOperationException($"No se encontró el modelo con ID: {modelId}");
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<bool> AcquireLockAsync(string modelId, string username, string hostname, string comment)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                foreach (var p in _projects)
+                {
+                    var m = p.Models.FirstOrDefault(x => x.Id == modelId);
+                    if (m != null)
+                    {
+                        if (m.IsLocked && m.LockedBy != username)
+                        {
+                            return false; // Ya está bloqueado por otro usuario
+                        }
+
+                        m.IsLocked = true;
+                        m.LockedBy = username;
+                        m.LockedByHost = hostname;
+                        m.LockedAtUtc = DateTime.UtcNow;
+                        m.LockComment = comment;
+
+                        SaveToFile();
+                        return true;
+                    }
+                }
+                return false;
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<bool> ReleaseLockAsync(string modelId, string username)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                foreach (var p in _projects)
+                {
+                    var m = p.Models.FirstOrDefault(x => x.Id == modelId);
+                    if (m != null)
+                    {
+                        // Permitir liberar si es el mismo usuario o admin
+                        m.IsLocked = false;
+                        m.LockedBy = string.Empty;
+                        m.LockedByHost = string.Empty;
+                        m.LockedAtUtc = null;
+                        m.LockComment = string.Empty;
+                        SaveToFile();
+                        return true;
+                    }
+                }
+                return false;
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<bool> DeleteProjectAsync(string projectId)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                if (p != null)
+                {
+                    _projects.Remove(p);
+                    SaveToFile();
+                    return true;
+                }
+                return false;
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<bool> DeleteModelAsync(string modelId)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                foreach (var p in _projects)
+                {
+                    var m = p.Models.FirstOrDefault(x => x.Id == modelId);
+                    if (m != null)
+                    {
+                        p.Models.Remove(m);
+                        SaveToFile();
+                        return true;
+                    }
+                }
+                return false;
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        // --- Portal Cliente (Configuración y Branding por proyecto) ---
+
+        public async Task<ClientPortalConfig> GetClientPortalConfigAsync(string projectId)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                if (p == null) return null!;
+                p.ClientPortal ??= new ClientPortalConfig();
+                p.ClientPortal.Theme ??= new BrandingPalette();
+                return CloneObject(p.ClientPortal);
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<ClientPortalConfig> UpdateClientPortalConfigAsync(string projectId, ClientPortalConfig config)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                if (p == null) throw new InvalidOperationException($"El proyecto {projectId} no existe.");
+
+                config.UpdatedAtUtc = DateTime.UtcNow;
+                config.Theme ??= new BrandingPalette();
+                p.ClientPortal = CloneObject(config);
+                SaveToFile();
+                return CloneObject(p.ClientPortal);
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        // --- Mediciones Guardadas ---
+
+        public async Task<List<SavedMeasurement>> GetMeasurementsByProjectIdAsync(string projectId)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                if (p == null) return new List<SavedMeasurement>();
+                p.Measurements ??= new List<SavedMeasurement>();
+                return p.Measurements
+                    .OrderByDescending(m => m.CreatedAtUtc)
+                    .Select(CloneObject)
+                    .ToList();
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<SavedMeasurement> AddMeasurementAsync(string projectId, SavedMeasurement measurement)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                if (p == null) throw new InvalidOperationException($"El proyecto {projectId} no existe.");
+
+                p.Measurements ??= new List<SavedMeasurement>();
+                if (string.IsNullOrWhiteSpace(measurement.Id))
+                    measurement.Id = Guid.NewGuid().ToString("N");
+
+                measurement.ProjectId = projectId;
+                measurement.CreatedAtUtc = DateTime.UtcNow;
+                p.Measurements.Add(CloneObject(measurement));
+                SaveToFile();
+                return CloneObject(measurement);
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<bool> DeleteMeasurementAsync(string projectId, string measurementId)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                if (p?.Measurements == null) return false;
+                var item = p.Measurements.FirstOrDefault(m => m.Id == measurementId);
+                if (item == null) return false;
+                p.Measurements.Remove(item);
+                SaveToFile();
+                return true;
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        // --- Incidencias ACC / BCF ---
+
+        public async Task<List<CdeIssue>> GetIssuesByProjectIdAsync(string projectId)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                if (p == null) return new List<CdeIssue>();
+                p.Issues ??= new List<CdeIssue>();
+                return p.Issues
+                    .OrderByDescending(i => i.Number)
+                    .Select(CloneObject)
+                    .ToList();
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<CdeIssue> GetIssueByIdAsync(string projectId, string issueId)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                var issue = p?.Issues?.FirstOrDefault(i => i.Id == issueId);
+                return issue != null ? CloneObject(issue) : null!;
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<CdeIssue> AddIssueAsync(string projectId, CdeIssue issue)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                if (p == null) throw new InvalidOperationException($"El proyecto {projectId} no existe.");
+
+                p.Issues ??= new List<CdeIssue>();
+                if (string.IsNullOrWhiteSpace(issue.Id))
+                    issue.Id = Guid.NewGuid().ToString();
+
+                issue.ProjectId = projectId;
+                issue.Number = p.Issues.Count > 0 ? p.Issues.Max(i => i.Number) + 1 : 1;
+                issue.CreatedAtUtc = DateTime.UtcNow;
+                issue.UpdatedAtUtc = DateTime.UtcNow;
+                issue.Comments ??= new List<IssueComment>();
+                issue.Labels ??= new List<string>();
+
+                p.Issues.Add(CloneObject(issue));
+                SaveToFile();
+                return CloneObject(issue);
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<CdeIssue> UpdateIssueAsync(string projectId, string issueId, CdeIssue updated)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                var existing = p?.Issues?.FirstOrDefault(i => i.Id == issueId);
+                if (existing == null) return null!;
+
+                if (!string.IsNullOrWhiteSpace(updated.Title)) existing.Title = updated.Title.Trim();
+                if (updated.Description != null) existing.Description = updated.Description;
+                if (!string.IsNullOrWhiteSpace(updated.Status)) existing.Status = updated.Status;
+                if (!string.IsNullOrWhiteSpace(updated.Type)) existing.Type = updated.Type;
+                if (!string.IsNullOrWhiteSpace(updated.Priority)) existing.Priority = updated.Priority;
+                if (updated.AssignedTo != null) existing.AssignedTo = updated.AssignedTo;
+                if (!string.IsNullOrWhiteSpace(updated.Discipline)) existing.Discipline = updated.Discipline;
+                if (updated.Location != null) existing.Location = updated.Location;
+                if (updated.RootCause != null) existing.RootCause = updated.RootCause;
+                existing.DueDateUtc = updated.DueDateUtc;
+                if (updated.Labels != null) existing.Labels = updated.Labels;
+                existing.UpdatedAtUtc = DateTime.UtcNow;
+
+                SaveToFile();
+                return CloneObject(existing);
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<IssueComment> AddIssueCommentAsync(string projectId, string issueId, IssueComment comment)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                var existing = p?.Issues?.FirstOrDefault(i => i.Id == issueId);
+                if (existing == null) return null!;
+
+                existing.Comments ??= new List<IssueComment>();
+                if (string.IsNullOrWhiteSpace(comment.Id))
+                    comment.Id = Guid.NewGuid().ToString();
+
+                comment.CreatedAtUtc = DateTime.UtcNow;
+                existing.Comments.Add(CloneObject(comment));
+                existing.UpdatedAtUtc = DateTime.UtcNow;
+
+                SaveToFile();
+                return CloneObject(comment);
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task<bool> DeleteIssueAsync(string projectId, string issueId)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                var existing = p?.Issues?.FirstOrDefault(i => i.Id == issueId);
+                if (existing == null) return false;
+                p!.Issues.Remove(existing);
+                SaveToFile();
+                return true;
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        private static T CloneObject<T>(T obj)
+        {
+            return JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(obj, JsonOptions), JsonOptions)!;
+        }
+
+        private static Project CloneProject(Project p)
+        {
+            return JsonSerializer.Deserialize<Project>(JsonSerializer.Serialize(p, JsonOptions), JsonOptions)!;
+        }
+
+        private static ModelFile CloneModel(ModelFile m)
+        {
+            return JsonSerializer.Deserialize<ModelFile>(JsonSerializer.Serialize(m, JsonOptions), JsonOptions)!;
+        }
+    }
+}

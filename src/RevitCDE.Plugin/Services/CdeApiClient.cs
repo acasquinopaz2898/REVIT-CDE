@@ -1,0 +1,502 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using RevitCDE.Core.DTOs;
+using RevitCDE.Core.Models;
+
+namespace RevitCDE.Plugin.Services
+{
+    /// <summary>
+    /// Cliente HTTP para comunicación entre Autodesk Revit 2024 y el servidor CDE.
+    /// Maneja subidas multipart con cálculo de hash SHA-256 e intercambio de DTOs con Newtonsoft.Json nativo de Revit.
+    /// </summary>
+    public class CdeApiClient
+    {
+        private static readonly HttpClient _httpClient = new HttpClient
+        {
+            Timeout = TimeSpan.FromMinutes(10)
+        };
+
+        public string BaseUrl { get; set; } = "http://localhost:5000";
+
+        public CdeApiClient(string? baseUrl = null)
+        {
+            if (!string.IsNullOrEmpty(baseUrl))
+            {
+                BaseUrl = baseUrl.TrimEnd('/');
+            }
+        }
+
+        public async Task<List<ProjectSummaryDto>> GetProjectsAsync()
+        {
+            string url = $"{BaseUrl}/api/projects";
+            var response = await _httpClient.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+
+            string json = await response.Content.ReadAsStringAsync();
+            return JsonConvert.DeserializeObject<List<ProjectSummaryDto>>(json) ?? new List<ProjectSummaryDto>();
+        }
+
+        public async Task<List<ModelFileDto>> GetModelsByProjectAsync(string projectId)
+        {
+            string url = $"{BaseUrl}/api/projects/{projectId}/models";
+            var response = await _httpClient.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+
+            string json = await response.Content.ReadAsStringAsync();
+            return JsonConvert.DeserializeObject<List<ModelFileDto>>(json) ?? new List<ModelFileDto>();
+        }
+
+        public async Task<ModelFileDto> CreateModelAsync(string projectId, string name, BimDiscipline discipline)
+        {
+            string url = $"{BaseUrl}/api/models";
+            var req = new CreateModelFileRequest
+            {
+                ProjectId = projectId,
+                Name = name,
+                Discipline = discipline
+            };
+
+            string body = JsonConvert.SerializeObject(req);
+            var content = new StringContent(body, Encoding.UTF8, "application/json");
+
+            var response = await _httpClient.PostAsync(url, content);
+            string json = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new InvalidOperationException($"Error al registrar modelo en el CDE: {json}");
+            }
+
+            var model = JsonConvert.DeserializeObject<ModelFile>(json)!;
+            return new ModelFileDto
+            {
+                Id = model.Id,
+                ProjectId = model.ProjectId,
+                Name = model.Name,
+                Discipline = model.Discipline,
+                CurrentVersionNumber = model.CurrentVersionNumber,
+                IsLocked = model.IsLocked,
+                LockedBy = model.LockedBy,
+                LockedAtUtc = model.LockedAtUtc,
+                TotalVersionsCount = model.Versions?.Count ?? 0
+            };
+        }
+
+        public async Task<bool> DeleteModelAsync(string modelId)
+        {
+            string url = $"{BaseUrl}/api/models/{modelId}";
+            var response = await _httpClient.DeleteAsync(url);
+            return response.IsSuccessStatusCode;
+        }
+
+        public async Task<ProjectSummaryDto> CreateProjectAsync(string name, string code, string description)
+        {
+            string url = $"{BaseUrl}/api/projects";
+            var req = new CreateProjectRequest
+            {
+                Name = name,
+                Code = code,
+                Description = description,
+                CreatedBy = Environment.UserName
+            };
+            string body = JsonConvert.SerializeObject(req);
+            var content = new StringContent(body, Encoding.UTF8, "application/json");
+            var response = await _httpClient.PostAsync(url, content);
+            string json = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new InvalidOperationException($"Error al crear proyecto: {json}");
+            }
+            var p = JsonConvert.DeserializeObject<Project>(json)!;
+            return new ProjectSummaryDto
+            {
+                Id = p.Id,
+                Code = p.Code,
+                Name = p.Name,
+                Description = p.Description,
+                CreatedAtUtc = p.CreatedAtUtc,
+                TotalModelsCount = 0
+            };
+        }
+
+        public async Task<List<ModelVersionDto>> GetVersionsByModelAsync(string modelId)
+        {
+            string url = $"{BaseUrl}/api/models/{modelId}/versions";
+            var response = await _httpClient.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+
+            string json = await response.Content.ReadAsStringAsync();
+            return JsonConvert.DeserializeObject<List<ModelVersionDto>>(json) ?? new List<ModelVersionDto>();
+        }
+
+        public async Task<LockStatusDto> AcquireLockAsync(string modelId, string username, string hostname, string comment)
+        {
+            string url = $"{BaseUrl}/api/models/{modelId}/lock";
+            var req = new LockRequest
+            {
+                Username = username,
+                Hostname = hostname,
+                Comment = comment
+            };
+
+            string body = JsonConvert.SerializeObject(req);
+            var content = new StringContent(body, Encoding.UTF8, "application/json");
+
+            var response = await _httpClient.PostAsync(url, content);
+            string json = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new InvalidOperationException($"Error al bloquear modelo: {json}");
+            }
+
+            return JsonConvert.DeserializeObject<LockStatusDto>(json)!;
+        }
+
+        public async Task<bool> ReleaseLockAsync(string modelId, string username)
+        {
+            string url = $"{BaseUrl}/api/models/{modelId}/unlock?username={Uri.EscapeDataString(username)}";
+            var response = await _httpClient.PostAsync(url, null);
+            return response.IsSuccessStatusCode;
+        }
+
+        /// <summary>
+        /// Sube una nueva versión del archivo .rvt con cálculo previo de SHA-256 e incremento de versión.
+        /// Transmite opcionalmente la representación geométrica .glb optimizada para visualización web.
+        /// Utiliza FileShare.ReadWrite y copia temporal aislada para evitar conflictos de bloqueo con Revit.
+        /// </summary>
+        public async Task<UploadVersionResultDto> UploadVersionAsync(
+            string modelId,
+            string rvtFilePath,
+            string commitMessage,
+            string createdBy,
+            string? webGlbFilePath = null,
+            bool releaseLock = true,
+            IProgress<(long uploadedBytes, long totalBytes)>? progress = null)
+        {
+            if (!File.Exists(rvtFilePath))
+            {
+                throw new FileNotFoundException($"El archivo de modelo no existe: {rvtFilePath}");
+            }
+
+            // 1. Copiar a un archivo temporal para evitar bloqueos con Autodesk Revit (FileShare.ReadWrite | FileShare.Delete)
+            // Se implementa una política de reintentos con backoff progresivo para absorber bloqueos transitorios
+            // de guardado en segundo plano de Revit, flush del sistema de archivos y antivirus.
+            string tempRvt = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}_{Path.GetFileName(rvtFilePath)}");
+            bool copySuccess = false;
+            Exception? lastError = null;
+
+            for (int attempt = 1; attempt <= 15; attempt++)
+            {
+                try
+                {
+                    using (var src = new FileStream(rvtFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 81920, true))
+                    using (var dst = new FileStream(tempRvt, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+                    {
+                        await src.CopyToAsync(dst);
+                    }
+                    copySuccess = true;
+                    break;
+                }
+                catch (IOException ioEx)
+                {
+                    lastError = ioEx;
+                    await Task.Delay(250);
+                }
+                catch (UnauthorizedAccessException uaEx)
+                {
+                    lastError = uaEx;
+                    await Task.Delay(250);
+                }
+            }
+
+            if (!copySuccess)
+            {
+                // Fallback: intentar copia directa con File.Copy
+                try
+                {
+                    File.Copy(rvtFilePath, tempRvt, true);
+                    copySuccess = true;
+                }
+                catch (Exception finalEx)
+                {
+                    throw new IOException(
+                        $"No se pudo acceder al archivo '{Path.GetFileName(rvtFilePath)}' porque está siendo utilizado exclusivamente por Revit o el sistema operativo.\n\n" +
+                        $"Detalle técnico: {finalEx.Message}\n\n" +
+                        $"Sugerencia: Espere 2 segundos tras guardar en Revit y vuelva a presionar 'Subir Versión al CDE'.",
+                        lastError ?? finalEx);
+                }
+            }
+
+            try
+            {
+                // 2. Calcular hash SHA-256 del archivo temporal para validación de integridad
+                string sha256Hash;
+                using (var fileStream = File.OpenRead(tempRvt))
+                using (var sha = SHA256.Create())
+                {
+                    byte[] hash = sha.ComputeHash(fileStream);
+                    sha256Hash = BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+                }
+
+                // 3. Preparar subida multipart con reporte de progreso
+                string url = $"{BaseUrl}/api/models/{modelId}/versions/upload";
+                using (var content = new MultipartFormDataContent())
+                using (var fileStream = File.OpenRead(tempRvt))
+                {
+                    var streamContent = new ProgressableStreamContent(fileStream, progress);
+                    streamContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+
+                    string fileName = Path.GetFileName(rvtFilePath);
+                    content.Add(streamContent, "file", fileName);
+
+                    // Adjuntar geometría web si está disponible
+                    FileStream? glbStream = null;
+                    if (!string.IsNullOrEmpty(webGlbFilePath) && File.Exists(webGlbFilePath))
+                    {
+                        glbStream = File.OpenRead(webGlbFilePath);
+                        var glbContent = new StreamContent(glbStream);
+                        glbContent.Headers.ContentType = new MediaTypeHeaderValue("model/gltf-binary");
+                        content.Add(glbContent, "webGeometryFile", Path.GetFileName(webGlbFilePath));
+                    }
+
+                    content.Add(new StringContent(commitMessage ?? string.Empty), "commitMessage");
+                    content.Add(new StringContent(createdBy ?? Environment.UserName), "createdBy");
+                    content.Add(new StringContent(sha256Hash), "checksumSha256");
+                    content.Add(new StringContent(releaseLock.ToString()), "releaseLock");
+
+                    try
+                    {
+                        var response = await _httpClient.PostAsync(url, content);
+                        string responseBody = await response.Content.ReadAsStringAsync();
+
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            throw new InvalidOperationException($"Error del servidor CDE: {responseBody}");
+                        }
+
+                        return JsonConvert.DeserializeObject<UploadVersionResultDto>(responseBody)!;
+                    }
+                    finally
+                    {
+                        glbStream?.Dispose();
+                    }
+                }
+            }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(tempRvt))
+                    {
+                        File.Delete(tempRvt);
+                    }
+                }
+                catch { }
+            }
+        }
+
+        public async Task DownloadVersionAsync(string versionId, string destinationFilePath)
+        {
+            string url = $"{BaseUrl}/api/versions/{versionId}/download";
+            var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+
+            string dir = Path.GetDirectoryName(destinationFilePath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            using (var httpStream = await response.Content.ReadAsStreamAsync())
+            using (var fileStream = new FileStream(destinationFilePath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+            {
+                await httpStream.CopyToAsync(fileStream);
+            }
+        }
+
+        public async Task<FederationManifestDto> GetFederationManifestAsync(string projectId)
+        {
+            string url = $"{BaseUrl}/api/federation/{projectId}";
+            var response = await _httpClient.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+
+            string json = await response.Content.ReadAsStringAsync();
+            return JsonConvert.DeserializeObject<FederationManifestDto>(json)!;
+        }
+
+        public async Task<PluginUpdateInfoDto> CheckForPluginUpdateAsync()
+        {
+            string url = $"{BaseUrl}/api/updates/check";
+            var response = await _httpClient.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+
+            string json = await response.Content.ReadAsStringAsync();
+            return JsonConvert.DeserializeObject<PluginUpdateInfoDto>(json)!;
+        }
+
+        public async Task DownloadUpdateBundleAsync(string destinationZipPath)
+        {
+            string url = $"{BaseUrl}/api/updates/bundle.zip";
+            var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+
+            string dir = Path.GetDirectoryName(destinationZipPath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            using (var httpStream = await response.Content.ReadAsStreamAsync())
+            using (var fileStream = new FileStream(destinationZipPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+            {
+                await httpStream.CopyToAsync(fileStream);
+            }
+        }
+
+        // ================= PORTAL CLIENTE, BRANDING E INCIDENCIAS BCF =================
+
+        public async Task<ClientPortalPublicInfoDto> GetClientPortalConfigAsync(string projectId)
+        {
+            string url = $"{BaseUrl}/api/projects/{projectId}/client-portal";
+            var response = await _httpClient.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+            string json = await response.Content.ReadAsStringAsync();
+            return JsonConvert.DeserializeObject<ClientPortalPublicInfoDto>(json)!;
+        }
+
+        public async Task<ClientPortalPublicInfoDto> UpdateClientPortalConfigAsync(string projectId, UpdateClientPortalConfigRequest req)
+        {
+            string url = $"{BaseUrl}/api/projects/{projectId}/client-portal";
+            string body = JsonConvert.SerializeObject(req);
+            var content = new StringContent(body, Encoding.UTF8, "application/json");
+            var response = await _httpClient.PutAsync(url, content);
+            string json = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new InvalidOperationException($"Error al guardar configuración del Portal Cliente: {json}");
+            }
+            return JsonConvert.DeserializeObject<ClientPortalPublicInfoDto>(json)!;
+        }
+
+        public async Task RenameProjectAsync(string projectId, string newName)
+        {
+            if (string.IsNullOrWhiteSpace(newName)) return;
+            string url = $"{BaseUrl}/api/projects/{projectId}";
+            string body = JsonConvert.SerializeObject(new { name = newName.Trim() });
+            var content = new StringContent(body, Encoding.UTF8, "application/json");
+            var response = await _httpClient.PutAsync(url, content);
+            response.EnsureSuccessStatusCode();
+        }
+
+        public async Task<ClientPortalPublicInfoDto> UploadCorporateLogoAsync(string projectId, string logoFilePath, BrandingPalette palette)
+        {
+            string url = $"{BaseUrl}/api/projects/{projectId}/client-portal/logo";
+            using (var form = new MultipartFormDataContent())
+            using (var fs = File.OpenRead(logoFilePath))
+            {
+                var fileContent = new StreamContent(fs);
+                form.Add(fileContent, "logoFile", Path.GetFileName(logoFilePath));
+                if (palette != null)
+                {
+                    form.Add(new StringContent(JsonConvert.SerializeObject(palette), Encoding.UTF8, "application/json"), "paletteJson");
+                }
+                var response = await _httpClient.PostAsync(url, form);
+                string json = await response.Content.ReadAsStringAsync();
+                if (!response.IsSuccessStatusCode)
+                {
+                    throw new InvalidOperationException($"Error al subir logo corporativo: {json}");
+                }
+                return JsonConvert.DeserializeObject<ClientPortalPublicInfoDto>(json)!;
+            }
+        }
+
+        public async Task<ClientPortalPublicInfoDto> DeleteCorporateLogoAsync(string projectId)
+        {
+            string url = $"{BaseUrl}/api/projects/{projectId}/client-portal/logo";
+            var response = await _httpClient.DeleteAsync(url);
+            string json = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new InvalidOperationException($"Error al restaurar plantilla por defecto: {json}");
+            }
+            return JsonConvert.DeserializeObject<ClientPortalPublicInfoDto>(json)!;
+        }
+
+        public async Task<List<CdeIssueDto>> GetProjectIssuesAsync(string projectId)
+        {
+            string url = $"{BaseUrl}/api/projects/{projectId}/issues";
+            var response = await _httpClient.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+            string json = await response.Content.ReadAsStringAsync();
+            return JsonConvert.DeserializeObject<List<CdeIssueDto>>(json) ?? new List<CdeIssueDto>();
+        }
+
+        public async Task DownloadProjectBcfAsync(string projectId, string destinationBcfPath)
+        {
+            string url = $"{BaseUrl}/api/projects/{projectId}/issues/export/bcf";
+            var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+
+            string dir = Path.GetDirectoryName(destinationBcfPath);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            using (var httpStream = await response.Content.ReadAsStreamAsync())
+            using (var fileStream = new FileStream(destinationBcfPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+            {
+                await httpStream.CopyToAsync(fileStream);
+            }
+        }
+    }
+
+    /// <summary>
+    /// StreamContent especializado que reporta el progreso de bytes transmitidos en tiempo real.
+    /// </summary>
+    public class ProgressableStreamContent : HttpContent
+    {
+        private const int DefaultBufferSize = 65536; // 64 KB
+        private readonly Stream _content;
+        private readonly int _bufferSize;
+        private readonly IProgress<(long uploadedBytes, long totalBytes)>? _progress;
+
+        public ProgressableStreamContent(Stream content, IProgress<(long uploadedBytes, long totalBytes)>? progress, int bufferSize = DefaultBufferSize)
+        {
+            _content = content ?? throw new ArgumentNullException(nameof(content));
+            _progress = progress;
+            _bufferSize = bufferSize;
+        }
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            byte[] buffer = new byte[_bufferSize];
+            long totalLength = _content.Length;
+            long uploaded = 0;
+
+            _content.Position = 0;
+            int bytesRead;
+            while ((bytesRead = await _content.ReadAsync(buffer, 0, buffer.Length)) > 0)
+            {
+                await stream.WriteAsync(buffer, 0, bytesRead);
+                uploaded += bytesRead;
+                _progress?.Report((uploaded, totalLength));
+            }
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = _content.Length;
+            return true;
+        }
+    }
+}

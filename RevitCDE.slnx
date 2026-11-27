@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RevitCDE.Core/RevitCDE.Core.csproj" />
+    <Project Path="src/RevitCDE.Loader/RevitCDE.Loader.csproj" />
+    <Project Path="src/RevitCDE.Plugin/RevitCDE.Plugin.csproj" />
+    <Project Path="src/RevitCDE.Installer/RevitCDE.Installer.csproj" />
+    <Project Path="src/RevitCDE.Server/RevitCDE.Server.csproj" />
+  </Folder>
+</Solution>

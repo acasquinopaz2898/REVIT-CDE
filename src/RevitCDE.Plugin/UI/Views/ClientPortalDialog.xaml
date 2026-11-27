@@ -1,0 +1,184 @@
+<Window x:Class="RevitCDE.Plugin.UI.Views.ClientPortalDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Portal Cliente (Presentación 3D, Branding y BCF)"
+        Height="640" Width="880"
+        WindowStartupLocation="CenterOwner"
+        Background="#111827"
+        Foreground="#F8FAFC"
+        FontFamily="Segoe UI"
+        FontSize="12.5">
+    <Window.Resources>
+        <Style x:Key="BtnPrimary" TargetType="Button">
+            <Setter Property="Background" Value="#2563EB"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="12,7"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="BtnSecondary" TargetType="Button" BasedOn="{StaticResource BtnPrimary}">
+            <Setter Property="Background" Value="#1F2937"/>
+            <Setter Property="Foreground" Value="#E2E8F0"/>
+        </Style>
+        <Style x:Key="BtnAccent" TargetType="Button" BasedOn="{StaticResource BtnPrimary}">
+            <Setter Property="Background" Value="#7C3AED"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock x:Name="TxtHeaderProject" Text="Portal Cliente — Proyecto" FontSize="18" FontWeight="Bold" Foreground="#38BDF8"/>
+            <TextBlock Text="Configura contraseña de acceso, imagen corporativa con colores automáticos, enlace compartible e incidencias ACC / BCF 2.1."
+                       FontSize="11.5" Foreground="#94A3B8" Margin="0,2,0,0"/>
+        </StackPanel>
+
+        <TabControl Grid.Row="1" Background="#1E293B" BorderBrush="#334155">
+            <!-- TAB 1: CONFIGURACIÓN, CONTRASEÑA Y BRANDING -->
+            <TabItem Header="🔐 Acceso, Enlace e Imagen Corporativa">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14">
+                    <StackPanel>
+                        <!-- Enlace del Cliente -->
+                        <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="ENLACE DE PRESENTACIÓN PARA EL CLIENTE (SOLO VISUALIZACIÓN)" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,6"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="TxtClientUrl" IsReadOnly="True" Background="#1E293B" Foreground="#E2E8F0" BorderBrush="#475569" Padding="8,6" VerticalContentAlignment="Center"/>
+                                    <Button Grid.Column="1" Content="📋 Copiar" Click="BtnCopyLink_Click" Style="{StaticResource BtnSecondary}" Margin="8,0,0,0"/>
+                                    <Button Grid.Column="2" Content="🌐 Abrir Portal" Click="BtnOpenPortal_Click" Style="{StaticResource BtnAccent}" Margin="6,0,0,0"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Contraseña y Textos -->
+                        <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0">
+                                    <CheckBox x:Name="ChkEnabled" Content="Portal Cliente Activo para este proyecto" Foreground="#F8FAFC" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                    <TextBlock Text="TÍTULO DE BIENVENIDA" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="TxtWelcomeTitle" Background="#1E293B" Foreground="White" BorderBrush="#475569" Padding="7,5" Margin="0,0,0,8"/>
+
+                                    <TextBlock Text="SUBTÍTULO / DESCRIPCIÓN" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="TxtSubtitle" Background="#1E293B" Foreground="White" BorderBrush="#475569" Padding="7,5"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="CONTRASEÑA DE ACCESO DEL CLIENTE" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" Margin="0,0,0,4"/>
+                                    <TextBlock x:Name="TxtPwdStatus" Text="Estado: Sin contraseña" FontSize="11" Foreground="#34D399" Margin="0,0,0,6"/>
+                                    <PasswordBox x:Name="PwdNewPassword" Background="#1E293B" Foreground="White" BorderBrush="#475569" Padding="7,5" Margin="0,0,0,6"/>
+                                    <TextBlock Text="Escribe una nueva contraseña para crearla o cambiarla (déjalo vacío para mantener la actual)." FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="💾 Guardar Acceso y Contraseña" Click="BtnSaveConfig_Click" Style="{StaticResource BtnPrimary}" Margin="0,0,8,0"/>
+                                        <Button Content="Quitar Contraseña" Click="BtnClearPassword_Click" Style="{StaticResource BtnSecondary}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Imagen Corporativa y Extracción Automática de Paleta -->
+                        <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="210"/>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0" Background="#1E293B" CornerRadius="8" Height="110" BorderBrush="#334155" BorderThickness="1" Padding="8">
+                                    <Grid>
+                                        <Image x:Name="ImgLogoPreview" Stretch="Uniform" Visibility="Collapsed"/>
+                                        <TextBlock x:Name="TxtNoLogo" Text="Sin imagen corporativa&#x0a;(Plantilla por defecto)" Foreground="#64748B" TextAlignment="Center" VerticalAlignment="Center" FontSize="11"/>
+                                    </Grid>
+                                </Border>
+
+                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                    <TextBlock Text="IMAGEN CORPORATIVA Y COLORES AUTOMÁTICOS" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Sube el logo del cliente o de tu estudio (.png, .jpg). El sistema extraerá automáticamente la paleta de colores para adaptar toda la interfaz web."
+                                               FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Border x:Name="SwatchPrimary" Width="28" Height="22" CornerRadius="4" Background="#2563EB" Margin="0,0,6,0" ToolTip="Color Primario"/>
+                                        <Border x:Name="SwatchSecondary" Width="28" Height="22" CornerRadius="4" Background="#0EA5E9" Margin="0,0,6,0" ToolTip="Color Secundario"/>
+                                        <Border x:Name="SwatchAccent" Width="28" Height="22" CornerRadius="4" Background="#38BDF8" Margin="0,0,6,0" ToolTip="Color Acento"/>
+                                        <Border x:Name="SwatchSurface" Width="28" Height="22" CornerRadius="4" Background="#0B1120" BorderBrush="#475569" BorderThickness="1" Margin="0,0,10,0" ToolTip="Fondo Oscuro"/>
+                                        <TextBlock x:Name="TxtPaletteInfo" Text="Plantilla por defecto activa" VerticalAlignment="Center" FontSize="11" Foreground="#CBD5E1"/>
+                                    </StackPanel>
+
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="🖼 Subir Imagen Corporativa..." Click="BtnUploadLogo_Click" Style="{StaticResource BtnPrimary}" Margin="0,0,8,0"/>
+                                        <Button Content="↺ Usar Plantilla por Defecto" Click="BtnResetLogo_Click" Style="{StaticResource BtnSecondary}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- TAB 2: INCIDENCIAS ACC Y EXPORTACIÓN BCF 2.1 -->
+            <TabItem Header="📌 Incidencias ACC y Exportación BCF 2.1">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
+                        <Button Content="🔄 Actualizar Incidencias" Click="BtnRefreshIssues_Click" Style="{StaticResource BtnSecondary}" Margin="0,0,8,0"/>
+                        <Button Content="🎯 Enfocar Elemento en Revit" Click="BtnFocusInRevit_Click" Style="{StaticResource BtnPrimary}" Margin="0,0,8,0"
+                                ToolTip="Selecciona y enfoca en Autodesk Revit el elemento asociado a la incidencia seleccionada"/>
+                        <Button Content="⬇ Exportar Todas como BCF 2.1 (.bcf)" Click="BtnExportBcf_Click" Style="{StaticResource BtnAccent}"/>
+                    </StackPanel>
+
+                    <ListView Grid.Row="1" x:Name="LstIssues" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="#" Width="42" DisplayMemberBinding="{Binding Number}"/>
+                                <GridViewColumn Header="Título" Width="210" DisplayMemberBinding="{Binding Title}"/>
+                                <GridViewColumn Header="Estado" Width="90" DisplayMemberBinding="{Binding Status}"/>
+                                <GridViewColumn Header="Prioridad" Width="75" DisplayMemberBinding="{Binding Priority}"/>
+                                <GridViewColumn Header="Tipo" Width="125" DisplayMemberBinding="{Binding Type}"/>
+                                <GridViewColumn Header="Ubicación / Nivel" Width="115" DisplayMemberBinding="{Binding Location}"/>
+                                <GridViewColumn Header="Asignado" Width="105" DisplayMemberBinding="{Binding AssignedTo}"/>
+                                <GridViewColumn Header="Revit ID" Width="75" DisplayMemberBinding="{Binding LinkedElementId}"/>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- Footer -->
+        <Grid Grid.Row="2" Margin="0,12,0,0">
+            <TextBlock x:Name="TxtStatus" Text="Listo." Foreground="#94A3B8" VerticalAlignment="Center" FontSize="11.5"/>
+            <Button Content="Cerrar" Click="BtnClose_Click" HorizontalAlignment="Right" Style="{StaticResource BtnSecondary}" Width="90"/>
+        </Grid>
+    </Grid>
+</Window>

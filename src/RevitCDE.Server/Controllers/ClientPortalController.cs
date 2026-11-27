@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -160,6 +163,37 @@ namespace RevitCDE.Server.Controllers
         // =========================================================================
         // 2. ACCESO PÚBLICO + LOGIN + STREAM SOLO VISUALIZACIÓN PARA CLIENTES
         // =========================================================================
+
+        /// <summary>
+        /// Resuelve una URL amigable (/p/nombre-del-proyecto) o código a su ProjectId real.
+        /// </summary>
+        [HttpGet("api/client/resolve/{slugOrId}")]
+        public async Task<ActionResult> ResolveProjectSlug(string slugOrId)
+        {
+            if (string.IsNullOrWhiteSpace(slugOrId)) return BadRequest("Identificador vacío.");
+            string target = slugOrId.Trim();
+            string targetSlug = ToSlug(target);
+
+            var all = await _repository.GetAllProjectsAsync();
+            var match = all.FirstOrDefault(p =>
+                string.Equals(p.Id, target, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(p.Code, target, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(ToSlug(p.ClientPortal?.ClientWelcomeTitle), targetSlug, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(ToSlug(p.Name), targetSlug, StringComparison.OrdinalIgnoreCase));
+
+            if (match == null) return NotFound($"Proyecto no encontrado para '{slugOrId}'.");
+
+            string effectiveTitle = !string.IsNullOrWhiteSpace(match.ClientPortal?.ClientWelcomeTitle)
+                ? match.ClientPortal!.ClientWelcomeTitle
+                : match.Name;
+
+            return Ok(new
+            {
+                projectId = match.Id,
+                slug = ToSlug(effectiveTitle, match.Id),
+                projectName = match.Name
+            });
+        }
 
         [HttpGet("api/client/projects/{projectId}/info")]
         public async Task<ActionResult<ClientPortalPublicInfoDto>> GetClientPublicInfo(string projectId)
@@ -560,20 +594,37 @@ namespace RevitCDE.Server.Controllers
             return (true, project, null);
         }
 
+        private static string ToSlug(string? text, string fallback = "proyecto")
+        {
+            if (string.IsNullOrWhiteSpace(text)) return fallback;
+            string normalized = text.Normalize(NormalizationForm.FormD);
+            var sb = new StringBuilder();
+            foreach (char ch in normalized)
+            {
+                var cat = CharUnicodeInfo.GetUnicodeCategory(ch);
+                if (cat != UnicodeCategory.NonSpacingMark) sb.Append(ch);
+            }
+            string clean = sb.ToString().Normalize(NormalizationForm.FormC).ToLowerInvariant();
+            clean = Regex.Replace(clean, @"[^a-z0-9]+", "-").Trim('-');
+            return string.IsNullOrWhiteSpace(clean) ? fallback : clean;
+        }
+
         private static ClientPortalPublicInfoDto BuildPublicInfo(Project project)
         {
             var cfg = project.ClientPortal ?? new ClientPortalConfig();
             bool hasLogo = !string.IsNullOrEmpty(cfg.LogoStoragePath);
+            string displayTitle = string.IsNullOrWhiteSpace(cfg.ClientWelcomeTitle) ? project.Name : cfg.ClientWelcomeTitle;
 
             return new ClientPortalPublicInfoDto
             {
                 ProjectId = project.Id,
+                Slug = ToSlug(displayTitle, project.Id),
                 ProjectCode = project.Code,
                 ProjectName = project.Name,
                 ProjectDescription = project.Description,
                 Enabled = cfg.Enabled,
                 RequiresPassword = !string.IsNullOrEmpty(cfg.PasswordHash),
-                WelcomeTitle = string.IsNullOrWhiteSpace(cfg.ClientWelcomeTitle) ? project.Name : cfg.ClientWelcomeTitle,
+                WelcomeTitle = displayTitle,
                 Subtitle = string.IsNullOrWhiteSpace(cfg.ClientSubtitle) ? "Revisión Interactiva de Avance BIM 3D" : cfg.ClientSubtitle,
                 HasLogo = hasLogo,
                 LogoUrl = hasLogo ? $"/api/client/projects/{project.Id}/logo?v={cfg.UpdatedAtUtc.Ticks}" : string.Empty,

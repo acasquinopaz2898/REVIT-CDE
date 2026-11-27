@@ -118,6 +118,19 @@ app.UseStaticFiles(new StaticFileOptions
 
 app.MapControllers();
 
+// URL amigable con el nombre del proyecto para clientes: /p/nombre-del-proyecto
+app.MapGet("/p/{slug}", async (HttpContext ctx, IWebHostEnvironment env) =>
+{
+    string clientHtmlPath = Path.Combine(env.WebRootPath ?? Path.Combine(env.ContentRootPath, "wwwroot"), "client.html");
+    if (!File.Exists(clientHtmlPath))
+    {
+        return Results.NotFound("Portal cliente no encontrado.");
+    }
+    ctx.Response.ContentType = "text/html; charset=utf-8";
+    await ctx.Response.SendFileAsync(clientHtmlPath);
+    return Results.Empty;
+});
+
 // Endpoint de diagnóstico rápido de salud
 app.MapGet("/", () => Results.Ok(new
 {

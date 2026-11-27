@@ -7,6 +7,7 @@ namespace RevitCDE.Core.DTOs
     public class ClientPortalPublicInfoDto
     {
         public string ProjectId { get; set; } = string.Empty;
+        public string Slug { get; set; } = string.Empty;
         public string ProjectCode { get; set; } = string.Empty;
         public string ProjectName { get; set; } = string.Empty;
         public string ProjectDescription { get; set; } = string.Empty;

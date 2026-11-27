@@ -62,6 +62,10 @@ namespace RevitCDE.Plugin.UI.Views
         private void BindPortalInfo(ClientPortalPublicInfoDto info)
         {
             if (info == null) return;
+            if (!string.IsNullOrWhiteSpace(info.Slug))
+            {
+                TxtClientUrl.Text = $"{_apiClient.BaseUrl}/p/{Uri.EscapeDataString(info.Slug)}";
+            }
             ChkEnabled.IsChecked = info.Enabled;
             TxtWelcomeTitle.Text = info.WelcomeTitle ?? _project.Name;
             TxtSubtitle.Text = info.Subtitle ?? "Revisión Interactiva de Avance BIM 3D";

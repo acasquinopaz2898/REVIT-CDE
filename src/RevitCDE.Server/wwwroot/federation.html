@@ -139,7 +139,7 @@
             <button class="btn-action-small" style="background: #4B6A5E; color: #ffffff; border: none; padding: 7px 14px; font-weight: 700; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer;" onclick="openClientConfigModal()" title="Configurar nombre, contraseña y logo corporativo del Portal Cliente">
                 <span>⚙</span> Config. Portal Cliente
             </button>
-            <button class="btn-action-small" style="background: #7c3aed; color: #ffffff; border: none; padding: 7px 14px; font-weight: 700; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer;" onclick="window.open('/client.html?projectId=' + encodeURIComponent(activeProjectId), '_blank')" title="Abrir el Portal Cliente para este proyecto">
+            <button class="btn-action-small" style="background: #7c3aed; color: #ffffff; border: none; padding: 7px 14px; font-weight: 700; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer;" onclick="openClientPortalFriendly()" title="Abrir el Portal Cliente para este proyecto">
                 <span>👁</span> Portal Cliente
             </button>
             <a href="/api/installer/download" class="btn-action-small" style="background: #2563eb; color: #ffffff; border: none; padding: 7px 14px; font-weight: 700; text-decoration: none; border-radius: 6px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer;" title="Descargar instalador ejecutable de OpenBIM CDE para Autodesk Revit 2024 (.exe)">
@@ -1200,6 +1200,20 @@
         }
 
         // --- Configuración Web del Portal Cliente (Nombre, Contraseña y Logo Corporativo) ---
+        async function openClientPortalFriendly() {
+            try {
+                const res = await fetch(`/api/projects/${encodeURIComponent(activeProjectId)}/client-portal`);
+                if (res.ok) {
+                    const info = await res.json();
+                    if (info.slug) {
+                        window.open(`/p/${encodeURIComponent(info.slug)}`, '_blank');
+                        return;
+                    }
+                }
+            } catch {}
+            window.open(`/client.html?projectId=${encodeURIComponent(activeProjectId)}`, '_blank');
+        }
+
         async function openClientConfigModal() {
             const modal = document.getElementById('client-config-modal');
             const url = `${window.location.origin}/client.html?projectId=${encodeURIComponent(activeProjectId)}`;
@@ -1223,6 +1237,9 @@
                 const res = await fetch(`/api/projects/${encodeURIComponent(activeProjectId)}/client-portal`);
                 if (!res.ok) return;
                 const info = await res.json();
+                if (info.slug) {
+                    document.getElementById('cfg-client-url').value = `${window.location.origin}/p/${encodeURIComponent(info.slug)}`;
+                }
                 document.getElementById('cfg-project-name').value = info.welcomeTitle || info.projectName || '';
                 document.getElementById('cfg-subtitle').value = info.subtitle || 'Revisión Interactiva de Avance BIM 3D';
                 document.getElementById('cfg-pwd-badge').textContent = info.requiresPassword ? '🔒 Protegido con contraseña' : '🔓 Sin contraseña';

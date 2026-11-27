@@ -151,6 +151,23 @@ function applyPortalBranding(info) {
 
 // ================= BOOTSTRAP & AUTH =================
 async function bootstrap() {
+  // 1. Detectar URL amigable: /p/nombre-del-proyecto o ?proyecto=nombre
+  const pathMatch = window.location.pathname.match(/^\/p\/([^\/]+)\/?$/i);
+  const slugParam = pathMatch ? decodeURIComponent(pathMatch[1]) : (params.get('proyecto') || '');
+
+  if (slugParam && !projectId) {
+    try {
+      const r = await fetch(`/api/client/resolve/${encodeURIComponent(slugParam)}`);
+      if (r.ok) {
+        const resolved = await r.json();
+        projectId = resolved.projectId;
+      } else {
+        showLoginError(`No se encontró ningún proyecto con el enlace "/p/${slugParam}".`);
+        return;
+      }
+    } catch {}
+  }
+
   if (!projectId) {
     try {
       const r = await fetch('/api/projects');
@@ -158,14 +175,13 @@ async function bootstrap() {
         const projs = await r.json();
         if (projs.length > 0) {
           projectId = projs[0].id;
-          window.history.replaceState({}, '', `?projectId=${encodeURIComponent(projectId)}`);
         }
       }
     } catch {}
   }
 
   if (!projectId) {
-    showLoginError('No se especificó un proyecto válido en el enlace (?projectId=...).');
+    showLoginError('No se especificó un proyecto válido en el enlace.');
     return;
   }
 
@@ -177,6 +193,11 @@ async function bootstrap() {
     }
     const info = await infoRes.json();
     applyPortalBranding(info);
+
+    // Actualizar barra de direcciones a la URL limpia con el nombre del proyecto (/p/nombre-del-proyecto)
+    if (info.slug && window.location.pathname !== `/p/${info.slug}`) {
+      window.history.replaceState({}, '', `/p/${encodeURIComponent(info.slug)}`);
+    }
 
     if (!info.enabled) {
       showLoginError('El Portal Cliente está temporalmente desactivado para este proyecto.');

@@ -661,7 +661,7 @@ namespace RevitCDE.Plugin.UI.ViewModels
                                 Debug.WriteLine("[RevitCDE] Advertencia extrayendo geometría: " + exGeom);
                             }
                         }
-                    }, timeoutMs: 15000);
+                    }, timeoutMs: 120000);
                     await Task.Delay(200);
                 }
                 else

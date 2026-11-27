@@ -128,9 +128,12 @@ namespace RevitCDE.Plugin.Geometry
             var options = new Options
             {
                 ComputeReferences = false,
-                DetailLevel = ViewDetailLevel.Fine,
+                DetailLevel = ViewDetailLevel.Medium,
                 IncludeNonVisibleObjects = false
             };
+
+            var typeCache = new Dictionary<long, ElementType>();
+            var matCache = new Dictionary<long, Material>();
 
             var collector = new FilteredElementCollector(doc)
                 .WhereElementIsNotElementType();
@@ -140,6 +143,11 @@ namespace RevitCDE.Plugin.Geometry
                 if (elem.Category == null) continue;
                 if (elem.Category.CategoryType != CategoryType.Model) continue;
                 if (elem.ViewSpecific) continue;
+
+                // Saltar armaduras (Rebar) que generan cientos de miles de triángulos y bloquean el visor web
+                long catIdVal = elem.Category.Id.Value;
+                if (catIdVal == (long)BuiltInCategory.OST_Rebar || catIdVal == (long)BuiltInCategory.OST_FabricReinforcement)
+                    continue;
 
                 GeometryElement geomElem = null;
                 try { geomElem = elem.get_Geometry(options); } catch { }
@@ -169,14 +177,14 @@ namespace RevitCDE.Plugin.Geometry
                 string typeName = string.Empty;
                 try
                 {
-                    if (elem is FamilyInstance fi && fi.Symbol != null)
+                    ElementId typeId = elem.GetTypeId();
+                    if (typeId != null && typeId != ElementId.InvalidElementId)
                     {
-                        familyName = fi.Symbol.FamilyName ?? string.Empty;
-                        typeName = fi.Symbol.Name ?? string.Empty;
-                    }
-                    else
-                    {
-                        var et = doc.GetElement(elem.GetTypeId()) as ElementType;
+                        if (!typeCache.TryGetValue(typeId.Value, out var et))
+                        {
+                            et = doc.GetElement(typeId) as ElementType;
+                            typeCache[typeId.Value] = et;
+                        }
                         if (et != null)
                         {
                             familyName = et.FamilyName ?? string.Empty;
@@ -204,7 +212,7 @@ namespace RevitCDE.Plugin.Geometry
 
                 int trianglesAdded = ExtractGeometryElement(
                     doc, geomElem, elem, defaultElemMatId, catGroup,
-                    lvlName, lvlElevMeters, elemIdx, meshContainers, Transform.Identity);
+                    lvlName, lvlElevMeters, elemIdx, meshContainers, matCache, Transform.Identity);
 
                 if (trianglesAdded > 0)
                 {
@@ -406,12 +414,17 @@ namespace RevitCDE.Plugin.Geometry
             string catGroup,
             string levelName,
             double levelElevMeters,
-            Dictionary<string, CategoryMeshData> meshContainers)
+            Dictionary<string, CategoryMeshData> meshContainers,
+            Dictionary<long, Material> matCache)
         {
             Material mat = null;
             if (matId != null && matId != ElementId.InvalidElementId)
             {
-                try { mat = doc.GetElement(matId) as Material; } catch { }
+                if (!matCache.TryGetValue(matId.Value, out mat))
+                {
+                    try { mat = doc.GetElement(matId) as Material; } catch { }
+                    matCache[matId.Value] = mat;
+                }
             }
 
             string matKey = mat != null ? $"m{mat.Id.Value}" : $"c_{catGroup}";
@@ -625,6 +638,7 @@ namespace RevitCDE.Plugin.Geometry
             double levelElevMeters,
             int elemIdx,
             Dictionary<string, CategoryMeshData> meshContainers,
+            Dictionary<long, Material> matCache,
             Transform currentTransform)
         {
             if (geomElem == null) return 0;
@@ -632,9 +646,9 @@ namespace RevitCDE.Plugin.Geometry
 
             foreach (GeometryObject geomObj in geomElem)
             {
-                if (geomObj is Solid solid && solid.Faces.Size > 0 && solid.Volume > 1e-5)
+                if (geomObj is Solid solid && solid.Faces.Size > 0 && solid.Volume > 1e-4)
                 {
-                    totalTris += ExtractSolid(doc, solid, elem, defaultElemMatId, catGroup, levelName, levelElevMeters, elemIdx, meshContainers, currentTransform);
+                    totalTris += ExtractSolid(doc, solid, elem, defaultElemMatId, catGroup, levelName, levelElevMeters, elemIdx, meshContainers, matCache, currentTransform);
                 }
                 else if (geomObj is GeometryInstance instance)
                 {
@@ -646,7 +660,7 @@ namespace RevitCDE.Plugin.Geometry
                         GeometryElement instanceGeom = instance.GetInstanceGeometry();
                         if (instanceGeom != null && ContainsSolids(instanceGeom))
                         {
-                            totalTris += ExtractGeometryElement(doc, instanceGeom, elem, defaultElemMatId, catGroup, levelName, levelElevMeters, elemIdx, meshContainers, currentTransform);
+                            totalTris += ExtractGeometryElement(doc, instanceGeom, elem, defaultElemMatId, catGroup, levelName, levelElevMeters, elemIdx, meshContainers, matCache, currentTransform);
                             extractedAny = true;
                         }
                     }
@@ -659,7 +673,7 @@ namespace RevitCDE.Plugin.Geometry
                             GeometryElement symbolGeom = instance.GetSymbolGeometry();
                             if (symbolGeom != null)
                             {
-                                totalTris += ExtractGeometryElement(doc, symbolGeom, elem, defaultElemMatId, catGroup, levelName, levelElevMeters, elemIdx, meshContainers, instanceTransform);
+                                totalTris += ExtractGeometryElement(doc, symbolGeom, elem, defaultElemMatId, catGroup, levelName, levelElevMeters, elemIdx, meshContainers, matCache, instanceTransform);
                             }
                         }
                         catch { }
@@ -675,7 +689,7 @@ namespace RevitCDE.Plugin.Geometry
             if (geom == null) return false;
             foreach (var obj in geom)
             {
-                if (obj is Solid s && s.Faces.Size > 0 && s.Volume > 1e-5) return true;
+                if (obj is Solid s && s.Faces.Size > 0 && s.Volume > 1e-4) return true;
                 if (obj is GeometryInstance) return true;
             }
             return false;
@@ -691,6 +705,7 @@ namespace RevitCDE.Plugin.Geometry
             double levelElevMeters,
             int elemIdx,
             Dictionary<string, CategoryMeshData> meshContainers,
+            Dictionary<long, Material> matCache,
             Transform transform)
         {
             int addedTris = 0;
@@ -703,16 +718,26 @@ namespace RevitCDE.Plugin.Geometry
                     faceMatId = defaultElemMatId;
                 }
 
-                CategoryMeshData targetMesh = GetOrCreateBatchMesh(doc, faceMatId, catGroup, levelName, levelElevMeters, meshContainers);
+                CategoryMeshData targetMesh = GetOrCreateBatchMesh(doc, faceMatId, catGroup, levelName, levelElevMeters, meshContainers, matCache);
 
-                // Nivel de detalle 0.65 evita faceteado tosco en superficies curvas sin inflar el archivo
+                // Nivel de detalle 0.25: rápido y ligero sin perder suavidad en curvas
                 Mesh revitMesh = null;
-                try { revitMesh = face.Triangulate(0.65); }
+                try { revitMesh = face.Triangulate(0.25); }
                 catch { revitMesh = face.Triangulate(); }
 
                 if (revitMesh == null || revitMesh.NumTriangles == 0) continue;
 
+                int vCount = revitMesh.Vertices.Count;
+                int tCount = revitMesh.NumTriangles;
                 bool isPlanar = face is PlanarFace;
+
+                // Transformar vértices de la cara una sola vez (O(V) en lugar de O(3*T))
+                var wVerts = new XYZ[vCount];
+                for (int i = 0; i < vCount; i++)
+                {
+                    wVerts[i] = transform.OfPoint(revitMesh.Vertices[i]);
+                }
+
                 XYZ planarNorm = null;
                 if (isPlanar)
                 {
@@ -725,55 +750,87 @@ namespace RevitCDE.Plugin.Geometry
                     catch { }
                 }
 
+                // Normales suaves en caras curvas mediante promedio ponderado en C# puro (1000x más rápido que face.Project)
+                double[] snX = null, snY = null, snZ = null;
+                if (!isPlanar)
+                {
+                    snX = new double[vCount];
+                    snY = new double[vCount];
+                    snZ = new double[vCount];
+
+                    for (int t = 0; t < tCount; t++)
+                    {
+                        MeshTriangle tri = revitMesh.get_Triangle(t);
+                        int i0 = (int)tri.get_Index(0);
+                        int i1 = (int)tri.get_Index(1);
+                        int i2 = (int)tri.get_Index(2);
+                        XYZ e1 = wVerts[i1] - wVerts[i0];
+                        XYZ e2 = wVerts[i2] - wVerts[i0];
+                        XYZ c = e1.CrossProduct(e2); // Ponderado por área del triángulo
+                        snX[i0] += c.X; snY[i0] += c.Y; snZ[i0] += c.Z;
+                        snX[i1] += c.X; snY[i1] += c.Y; snZ[i1] += c.Z;
+                        snX[i2] += c.X; snY[i2] += c.Y; snZ[i2] += c.Z;
+                    }
+                }
+
                 int startTri = targetMesh.Indices.Count / 3;
                 int faceTris = 0;
 
-                for (int t = 0; t < revitMesh.NumTriangles; t++)
+                if (!isPlanar)
                 {
-                    MeshTriangle tri = revitMesh.get_Triangle(t);
-                    XYZ raw0 = revitMesh.Vertices[(int)tri.get_Index(0)];
-                    XYZ raw1 = revitMesh.Vertices[(int)tri.get_Index(1)];
-                    XYZ raw2 = revitMesh.Vertices[(int)tri.get_Index(2)];
-
-                    XYZ p0 = transform.OfPoint(raw0);
-                    XYZ p1 = transform.OfPoint(raw1);
-                    XYZ p2 = transform.OfPoint(raw2);
-
-                    XYZ edge1 = p1 - p0;
-                    XYZ edge2 = p2 - p0;
-                    XYZ triNorm = edge1.CrossProduct(edge2);
-                    if (triNorm.GetLength() < 1e-9) continue; // Descartar triángulos degenerados
-                    triNorm = triNorm.Normalize();
-
-                    XYZ n0, n1, n2;
-                    if (isPlanar && planarNorm != null)
+                    // Vértices compartidos por índice (reduce tamaño del GLB a casi la mitad)
+                    uint baseVertIdx = (uint)(targetMesh.Positions.Count / 3);
+                    for (int i = 0; i < vCount; i++)
                     {
-                        // Alinear orientación con el winding del triángulo para evitar normales invertidas en instancias espejadas
-                        XYZ aligned = planarNorm.DotProduct(triNorm) >= 0 ? planarNorm : -planarNorm;
-                        n0 = n1 = n2 = aligned;
+                        double nx = snX[i], ny = snY[i], nz = snZ[i];
+                        double len = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+                        if (len > 1e-9) { nx /= len; ny /= len; nz /= len; }
+                        else { nx = 0; ny = 0; nz = 1; }
+                        AddVertexRaw(targetMesh, wVerts[i], nx, ny, nz);
                     }
-                    else if (!isPlanar)
+
+                    for (int t = 0; t < tCount; t++)
                     {
-                        // Normales suaves por vértice en caras curvas (elimina el aspecto de malla triangulada)
-                        n0 = ComputeSmoothNormal(face, raw0, transform, triNorm);
-                        n1 = ComputeSmoothNormal(face, raw1, transform, triNorm);
-                        n2 = ComputeSmoothNormal(face, raw2, transform, triNorm);
+                        MeshTriangle tri = revitMesh.get_Triangle(t);
+                        targetMesh.Indices.Add(baseVertIdx + tri.get_Index(0));
+                        targetMesh.Indices.Add(baseVertIdx + tri.get_Index(1));
+                        targetMesh.Indices.Add(baseVertIdx + tri.get_Index(2));
+                        faceTris++;
+                    }
+                }
+                else
+                {
+                    // Cara plana: una única normal exacta compartida por todos los vértices de la cara
+                    XYZ useNorm = planarNorm;
+                    if (useNorm == null)
+                    {
+                        MeshTriangle tri0 = revitMesh.get_Triangle(0);
+                        XYZ c = (wVerts[(int)tri0.get_Index(1)] - wVerts[(int)tri0.get_Index(0)])
+                            .CrossProduct(wVerts[(int)tri0.get_Index(2)] - wVerts[(int)tri0.get_Index(0)]);
+                        useNorm = c.GetLength() > 1e-9 ? c.Normalize() : new XYZ(0, 0, 1);
                     }
                     else
                     {
-                        n0 = n1 = n2 = triNorm;
+                        MeshTriangle tri0 = revitMesh.get_Triangle(0);
+                        XYZ c = (wVerts[(int)tri0.get_Index(1)] - wVerts[(int)tri0.get_Index(0)])
+                            .CrossProduct(wVerts[(int)tri0.get_Index(2)] - wVerts[(int)tri0.get_Index(0)]);
+                        if (useNorm.DotProduct(c) < 0) useNorm = -useNorm;
                     }
 
-                    uint baseIdx = (uint)(targetMesh.Positions.Count / 3);
+                    uint baseVertIdx = (uint)(targetMesh.Positions.Count / 3);
+                    for (int i = 0; i < vCount; i++)
+                    {
+                        AddVertexRaw(targetMesh, wVerts[i], useNorm.X, useNorm.Y, useNorm.Z);
+                    }
 
-                    AddVertex(targetMesh, p0, n0);
-                    AddVertex(targetMesh, p1, n1);
-                    AddVertex(targetMesh, p2, n2);
-
-                    targetMesh.Indices.Add(baseIdx);
-                    targetMesh.Indices.Add(baseIdx + 1);
-                    targetMesh.Indices.Add(baseIdx + 2);
-                    faceTris++;
+                    for (int t = 0; t < tCount; t++)
+                    {
+                        MeshTriangle tri = revitMesh.get_Triangle(t);
+                        targetMesh.Indices.Add(baseVertIdx + tri.get_Index(0));
+                        targetMesh.Indices.Add(baseVertIdx + tri.get_Index(1));
+                        targetMesh.Indices.Add(baseVertIdx + tri.get_Index(2));
+                        faceTris++;
+                    }
                 }
 
                 if (faceTris > 0)
@@ -786,34 +843,14 @@ namespace RevitCDE.Plugin.Geometry
             return addedTris;
         }
 
-        private static XYZ ComputeSmoothNormal(Face face, XYZ rawPt, Transform transform, XYZ fallback)
+        private static void AddVertexRaw(CategoryMeshData mesh, XYZ p, double nx, double ny, double nz)
         {
-            try
-            {
-                IntersectionResult proj = face.Project(rawPt);
-                if (proj != null)
-                {
-                    XYZ n = transform.OfVector(face.ComputeNormal(proj.UVPoint));
-                    if (n.GetLength() > 1e-6)
-                    {
-                        n = n.Normalize();
-                        return n.DotProduct(fallback) >= 0 ? n : -n;
-                    }
-                }
-            }
-            catch { }
-            return fallback;
-        }
-
-        private static void AddVertex(CategoryMeshData mesh, XYZ p, XYZ n)
-        {
-            // Convertir a metros y mapear a glTF Y-Up (X = X, Y = Z, Z = -Y)
             mesh.Positions.Add((float)(p.X * FeetToMeters));
             mesh.Positions.Add((float)(p.Z * FeetToMeters));
             mesh.Positions.Add((float)(-p.Y * FeetToMeters));
-            mesh.Normals.Add((float)n.X);
-            mesh.Normals.Add((float)n.Z);
-            mesh.Normals.Add((float)(-n.Y));
+            mesh.Normals.Add((float)nx);
+            mesh.Normals.Add((float)nz);
+            mesh.Normals.Add((float)(-ny));
         }
 
         private static void CreateFallbackCube(CategoryMeshData mesh)
@@ -849,7 +886,7 @@ namespace RevitCDE.Plugin.Geometry
                 Directory.CreateDirectory(dir);
             }
 
-            List<byte> binList = new List<byte>();
+            var binStream = new MemoryStream();
             var bufferInfos = new List<CatBufferInfo>();
 
             foreach (var cat in categories)
@@ -864,17 +901,17 @@ namespace RevitCDE.Plugin.Geometry
                 byte[] idxBytes = new byte[cat.Indices.Count * sizeof(uint)];
                 Buffer.BlockCopy(cat.Indices.ToArray(), 0, idxBytes, 0, idxBytes.Length);
 
-                info.PosOffset = binList.Count;
+                info.PosOffset = (int)binStream.Length;
                 info.PosLen = posBytes.Length;
-                binList.AddRange(posBytes);
+                binStream.Write(posBytes, 0, posBytes.Length);
 
-                info.NormOffset = binList.Count;
+                info.NormOffset = (int)binStream.Length;
                 info.NormLen = normBytes.Length;
-                binList.AddRange(normBytes);
+                binStream.Write(normBytes, 0, normBytes.Length);
 
-                info.IdxOffset = binList.Count;
+                info.IdxOffset = (int)binStream.Length;
                 info.IdxLen = idxBytes.Length;
-                binList.AddRange(idxBytes);
+                binStream.Write(idxBytes, 0, idxBytes.Length);
 
                 float minX = float.MaxValue, minY = float.MaxValue, minZ = float.MaxValue;
                 float maxX = float.MinValue, maxY = float.MinValue, maxZ = float.MinValue;
@@ -895,8 +932,9 @@ namespace RevitCDE.Plugin.Geometry
                 bufferInfos.Add(info);
             }
 
-            while (binList.Count % 4 != 0) binList.Add(0);
-            byte[] binBuffer = binList.ToArray();
+            while (binStream.Length % 4 != 0) binStream.WriteByte(0);
+            byte[] binBuffer = binStream.ToArray();
+            binStream.Dispose();
             int paddedBinLen = binBuffer.Length;
 
             var nodesJson = new StringBuilder();

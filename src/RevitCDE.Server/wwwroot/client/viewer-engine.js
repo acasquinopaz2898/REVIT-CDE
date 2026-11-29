@@ -1831,7 +1831,9 @@ export class BimClientViewerEngine {
 
   setIssuesForPins(issues) {
     this.issuesData = issues || [];
-    this.pinElements.forEach((el) => el.remove());
+    this.pinElements.forEach(({ el }) => {
+      if (el && el.remove) el.remove();
+    });
     this.pinElements.clear();
 
     this.issuesData.forEach((iss) => {
@@ -2121,7 +2123,7 @@ export class BimClientViewerEngine {
     if (this.showPins) {
       this.pinElements.forEach(({ el, pos }) => {
         tmp.copy(pos).project(this.camera);
-        if (tmp.z > 1) el.style.display = 'none';
+        if (tmp.z > 1 || tmp.z < -1) el.style.display = 'none';
         else {
           el.style.display = 'flex';
           el.style.left = `${(tmp.x * 0.5 + 0.5) * w}px`;

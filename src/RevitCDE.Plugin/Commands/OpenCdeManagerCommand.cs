@@ -38,29 +38,18 @@ namespace RevitCDE.Plugin.Commands
         {
             try
             {
-                // Si la ventana ya está abierta, simplemente restaurarla y traerla al frente sin bloquear Revit
-                if (_activeWindow != null && _activeWindow.IsLoaded)
-                {
-                    if (_activeWindow.WindowState == WindowState.Minimized)
-                    {
-                        _activeWindow.WindowState = WindowState.Normal;
-                    }
-                    _activeWindow.Activate();
-                    _ = _activeWindow.ViewModel?.RefreshActiveDocumentInfoAsync();
-                    return Result.Succeeded;
-                }
-
-                // Cerrar cualquier instancia residual previa de otra recarga en caliente
+                // Cerrar cualquier instancia previa (incluyendo ventanas de recargas anteriores)
                 if (System.Windows.Application.Current != null)
                 {
                     foreach (Window w in System.Windows.Application.Current.Windows)
                     {
-                        if (w.GetType().Name == "CdeManagerWindow" && w != _activeWindow)
+                        if (w.GetType().Name == "CdeManagerWindow")
                         {
                             try { w.Close(); } catch { }
                         }
                     }
                 }
+                _activeWindow = null;
 
                 if (_dispatcher == null)
                 {

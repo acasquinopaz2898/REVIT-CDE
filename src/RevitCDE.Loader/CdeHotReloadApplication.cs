@@ -159,6 +159,22 @@ namespace RevitCDE.Loader
             {
                 if (forceReload || _loadedAssembly == null)
                 {
+                    // Cerrar ventanas CdeManagerWindow abiertas previamente para garantizar recarga limpia
+                    try
+                    {
+                        if (System.Windows.Application.Current != null)
+                        {
+                            foreach (System.Windows.Window w in System.Windows.Application.Current.Windows)
+                            {
+                                if (w.GetType().Name == "CdeManagerWindow")
+                                {
+                                    try { w.Close(); } catch { }
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+
                     // Leer bytes crudos en memoria: NUNCA bloquea el archivo en disco
                     byte[] rawBytes = File.ReadAllBytes(targetDllPath);
                     _loadedAssembly = Assembly.Load(rawBytes);
@@ -166,16 +182,7 @@ namespace RevitCDE.Loader
                     if (forceReload)
                     {
                         DateTime lastWrite = File.GetLastWriteTime(targetDllPath);
-                        TaskDialog.Show(
-                            "OpenBIM CDE - Hot-Reload Exitoso",
-                            $"¡Plugin recargado correctamente en caliente!\n\n" +
-                            $"• Ensamblado: {Path.GetFileName(targetDllPath)}\n" +
-                            $"• Ubicación: {Path.GetDirectoryName(targetDllPath)}\n" +
-                            $"• Fecha de compilación: {lastWrite:dd/MM/yyyy HH:mm:ss}\n" +
-                            $"• Estado: 100% actualizado en memoria de Revit\n\n" +
-                            "Ya puedes hacer clic en 'OpenBIM CDE Hub' para usar el código nuevo sin reiniciar Revit."
-                        );
-                        return Result.Succeeded;
+                        // No salimos aquí: procedemos a ejecutar la clase para abrir la ventana actualizada automáticamente
                     }
                 }
 

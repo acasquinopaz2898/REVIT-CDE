@@ -1,27 +1,32 @@
 <Window x:Class="RevitCDE.Plugin.UI.Views.CdeManagerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="OpenBIM CDE - Control de Versiones y Federación"
-        Height="700" Width="1050"
+        Title="OpenBIM CDE · Check-In Proyectos — Control de Versiones y Federación"
+        Height="730" Width="1080"
         WindowStartupLocation="CenterScreen"
-        Background="#18181B"
-        Foreground="#F4F4F5"
+        Background="#111614"
+        Foreground="#F1F5F9"
         FontFamily="Segoe UI"
         FontSize="13">
 
     <Window.Resources>
-        <!-- Estilos de botones -->
+        <!-- Estilos de botones modernos Studio Dark -->
         <Style x:Key="PrimaryButton" TargetType="Button">
-            <Setter Property="Background" Value="#2563EB"/>
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="#4B6A5E"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Padding" Value="14,8"/>
-            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="#5C8274"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        <Border Background="{TemplateBinding Background}" 
+                                BorderBrush="{TemplateBinding BorderBrush}" 
+                                BorderThickness="{TemplateBinding BorderThickness}" 
+                                CornerRadius="6" 
+                                Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                     </ControlTemplate>
@@ -29,30 +34,51 @@
             </Setter>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#1D4ED8"/>
+                    <Setter Property="Background" Value="#3B554B"/>
+                    <Setter Property="BorderBrush" Value="#6F9B8B"/>
                 </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
-                    <Setter Property="Background" Value="#3F3F46"/>
-                    <Setter Property="Foreground" Value="#71717A"/>
+                    <Setter Property="Background" Value="#252F2B"/>
+                    <Setter Property="BorderBrush" Value="#33403A"/>
+                    <Setter Property="Foreground" Value="#64748B"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
 
         <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
-            <Setter Property="Background" Value="#27272A"/>
-            <Setter Property="Foreground" Value="#E4E4E7"/>
+            <Setter Property="Background" Value="#1F2824"/>
+            <Setter Property="Foreground" Value="#E2E8F0"/>
+            <Setter Property="BorderBrush" Value="#35453E"/>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#3F3F46"/>
+                    <Setter Property="Background" Value="#293630"/>
+                    <Setter Property="BorderBrush" Value="#4A5F56"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
 
         <Style x:Key="AccentWebButton" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
-            <Setter Property="Background" Value="#059669"/>
+            <Setter Property="Background" Value="#10B981"/>
+            <Setter Property="BorderBrush" Value="#34D399"/>
+            <Setter Property="Foreground" Value="#06281E"/>
+            <Setter Property="FontWeight" Value="Bold"/>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#047857"/>
+                    <Setter Property="Background" Value="#059669"/>
+                    <Setter Property="BorderBrush" Value="#10B981"/>
+                    <Setter Property="Foreground" Value="#FFFFFF"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="PurplePortalButton" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+            <Setter Property="Background" Value="#5B5FC7"/>
+            <Setter Property="BorderBrush" Value="#7E84FC"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#4A4FB3"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -62,14 +88,14 @@
 
     <Grid Margin="18">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/> <!-- Cabecera -->
-            <RowDefinition Height="Auto"/> <!-- Selector de Proyecto -->
+            <RowDefinition Height="Auto"/> <!-- Cabecera y Perfil -->
+            <RowDefinition Height="Auto"/> <!-- Selector de Proyecto y Documento Activo -->
             <RowDefinition Height="*"/>    <!-- Contenido Split: Modelos / Versiones -->
-            <RowDefinition Height="Auto"/> <!-- Caja de Subida ISO 9001 -->
+            <RowDefinition Height="Auto"/> <!-- Caja de Subida ISO 19650 -->
             <RowDefinition Height="Auto"/> <!-- Barra de Estado -->
         </Grid.RowDefinitions>
 
-        <!-- 1. Cabecera -->
+        <!-- 1. Cabecera y Perfil de Usuario -->
         <Grid Grid.Row="0" Margin="0,0,0,16">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
@@ -77,54 +103,75 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel Orientation="Vertical">
-                <TextBlock Text="Entorno Común de Datos (OpenBIM CDE)" FontSize="20" FontWeight="Bold" Foreground="#60A5FA"/>
-                <TextBlock Text="Gestor de Versionado Inmutable, Bloqueo Concurrente y Federación 3D" FontSize="12" Foreground="#A1A1AA" Margin="0,2,0,0"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="#1F2824" BorderBrush="#3D534A" BorderThickness="1" CornerRadius="6" Padding="6,4" Margin="0,0,8,0">
+                        <TextBlock Text="🏢 CDE" FontWeight="Bold" Foreground="#34D399" FontSize="11"/>
+                    </Border>
+                    <TextBlock Text="Entorno Común de Datos (OpenBIM CDE)" FontSize="19" FontWeight="Bold" Foreground="#F8FAFC"/>
+                </StackPanel>
+                <TextBlock Text="Check-In Proyectos · Versionado Inmutable, Bloqueo Concurrente y Federación 3D (ISO 19650)" FontSize="12" Foreground="#94A3B8" Margin="0,4,0,0"/>
             </StackPanel>
 
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="Servidor CDE:" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                <TextBox Text="{Binding ServerUrl, UpdateSourceTrigger=LostFocus}" Width="250" Height="28" Background="#18181B" Foreground="#38BDF8" BorderBrush="#3F3F46" Padding="6,4" FontSize="11" VerticalContentAlignment="Center" Margin="0,0,6,0" ToolTip="URL del servidor CDE (Local o Túnel Cloudflare)"/>
-                <Button Content="Conectar" Command="{Binding ChangeServerUrlCommand}" Style="{StaticResource PrimaryButton}" Padding="10,5" Margin="0,0,6,0"/>
-                <Button Content="Actualizar" Command="{Binding RefreshCommand}" Style="{StaticResource SecondaryButton}" Padding="10,5" Margin="0,0,6,0"/>
-                <Button Content="⚡ Actualizar Plugin" Command="{Binding UpdatePluginCommand}" Style="{StaticResource AccentWebButton}" Padding="10,5" ToolTip="Descarga e instala la versión más reciente del plugin desde el CDE sin necesidad de reiniciar Revit"/>
+            <StackPanel Grid.Column="1" Orientation="Vertical" HorizontalAlignment="Right">
+                <!-- User Badge & Live Server Status -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,6">
+                    <Border Background="#192822" BorderBrush="#2D4D3E" BorderThickness="1" CornerRadius="12" Padding="10,4" Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="👑 Alejandro Casquino" FontWeight="Bold" Foreground="#A7F3D0" FontSize="11.5"/>
+                            <TextBlock Text=" · Admin Principal" Foreground="#6EE7B7" FontSize="11"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="#14231E" BorderBrush="#1F3F32" BorderThickness="1" CornerRadius="12" Padding="8,4">
+                        <TextBlock Text="🟢 Railway 24/7" Foreground="#34D399" FontSize="11" FontWeight="SemiBold"/>
+                    </Border>
+                </StackPanel>
+
+                <!-- Server Endpoint Controls -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Servidor:" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBox Text="{Binding ServerUrl, UpdateSourceTrigger=LostFocus}" Width="230" Height="28" Background="#161E1A" Foreground="#34D399" BorderBrush="#2F4038" Padding="6,4" FontSize="11" VerticalContentAlignment="Center" Margin="0,0,6,0" ToolTip="URL del servidor CDE activo"/>
+                    <Button Content="Conectar" Command="{Binding ChangeServerUrlCommand}" Style="{StaticResource PrimaryButton}" Padding="10,4" FontSize="11" Margin="0,0,5,0"/>
+                    <Button Content="Actualizar" Command="{Binding RefreshCommand}" Style="{StaticResource SecondaryButton}" Padding="10,4" FontSize="11" Margin="0,0,5,0"/>
+                    <Button Content="⚡ Actualizar Plugin" Command="{Binding UpdatePluginCommand}" Style="{StaticResource AccentWebButton}" Padding="10,4" FontSize="11" ToolTip="Descarga e instala la versión más reciente del plugin desde el CDE sin reiniciar Revit"/>
+                </StackPanel>
             </StackPanel>
         </Grid>
 
         <!-- 2. Selector de Proyecto y Documento Activo -->
-        <Border Grid.Row="1" Background="#27272A" CornerRadius="8" Padding="14" Margin="0,0,0,14">
+        <Border Grid.Row="1" Background="#18211D" BorderBrush="#2C3A33" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,14">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" Orientation="Vertical" Margin="0,0,10,0">
-                    <TextBlock Text="PROYECTO EN EL CDE" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" Margin="0,0,0,4"/>
+                <StackPanel Grid.Column="0" Orientation="Vertical" Margin="0,0,12,0">
+                    <TextBlock Text="PROYECTO EN EL CDE" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8" Margin="0,0,0,5"/>
                     <ComboBox ItemsSource="{Binding Projects}" 
                               SelectedItem="{Binding SelectedProject}" 
                               DisplayMemberPath="Name"
-                              Height="32" 
-                              Background="#18181B" 
+                              Height="34" 
+                              Background="#121815" 
                               Foreground="#000000"
                               FontSize="13"/>
                 </StackPanel>
 
-                <StackPanel Grid.Column="1" Orientation="Vertical" Margin="10,0,0,0">
-                    <TextBlock Text="MODELO ACTIVO EN AUTODESK REVIT" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" Margin="0,0,0,4"/>
+                <StackPanel Grid.Column="1" Orientation="Vertical" Margin="12,0,0,0">
+                    <TextBlock Text="MODELO ACTIVO EN AUTODESK REVIT" FontSize="10.5" FontWeight="Bold" Foreground="#94A3B8" Margin="0,0,0,5"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <Border Grid.Column="0" Background="#18181B" CornerRadius="4" Padding="8,6" Margin="0,0,6,0">
+                        <Border Grid.Column="0" Background="#121815" BorderBrush="#293730" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,0,8,0">
                             <TextBlock Text="{Binding ActiveDocumentName}" FontWeight="SemiBold" Foreground="#38BDF8" TextTrimming="CharacterEllipsis"/>
                         </Border>
                         <Button Grid.Column="1" 
                                 Content="+ Registrar en CDE" 
                                 Command="{Binding RegisterActiveModelCommand}" 
                                 Style="{StaticResource PrimaryButton}" 
-                                Padding="10,6" 
-                                FontSize="11" 
+                                Padding="12,6" 
+                                FontSize="11.5" 
                                 ToolTip="Registra este archivo de Revit como un nuevo contenedor de modelo en el proyecto"/>
                     </Grid>
                 </StackPanel>
@@ -134,13 +181,13 @@
         <!-- 3. Contenido Principal Dividido (Modelos / Historial de Versiones) -->
         <Grid Grid.Row="2" Margin="0,0,0,14">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="360"/>
+                <ColumnDefinition Width="380"/>
                 <ColumnDefinition Width="14"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
             <!-- Panel Izquierdo: Lista de Modelos -->
-            <Border Grid.Column="0" Background="#27272A" CornerRadius="8" Padding="12">
+            <Border Grid.Column="0" Background="#18211D" BorderBrush="#2C3A33" BorderThickness="1" CornerRadius="8" Padding="12">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -153,7 +200,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="MODELOS DEL PROYECTO" FontSize="11" FontWeight="Bold" Foreground="#CBD5E1" VerticalAlignment="Center"/>
+                        <TextBlock Text="MODELOS DEL PROYECTO" FontSize="11" FontWeight="Bold" Foreground="#E2E8F0" VerticalAlignment="Center"/>
                         <Button Grid.Column="1" 
                                 Content="📂 Abrir en Revit (ACC)" 
                                 Command="{Binding OpenModelInRevitCommand}" 
@@ -171,7 +218,7 @@
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="#18181B" CornerRadius="6" Padding="10" Margin="0,3">
+                                <Border Background="#131A16" BorderBrush="#25322B" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,3">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -180,19 +227,19 @@
 
                                         <StackPanel Grid.Column="0">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="White" FontSize="13"/>
-                                                <Border Background="#DC2626" CornerRadius="4" Padding="5,1" Margin="8,0,0,0"
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="#FFFFFF" FontSize="13"/>
+                                                <Border Background="#991B1B" CornerRadius="4" Padding="5,1" Margin="8,0,0,0"
                                                         Visibility="{Binding IsLocked, Converter={StaticResource BoolToVis}}"
                                                         ToolTip="Archivo bloqueado para edición exclusiva">
-                                                    <TextBlock Text="{Binding LockedBy, StringFormat='🔒 {0}'}" Foreground="White" FontSize="10" FontWeight="Bold"/>
+                                                    <TextBlock Text="{Binding LockedBy, StringFormat='🔒 {0}'}" Foreground="#FFFFFF" FontSize="10" FontWeight="Bold"/>
                                                 </Border>
                                             </StackPanel>
-                                            <TextBlock Text="{Binding DisciplineName}" Foreground="#A1A1AA" FontSize="11" Margin="0,2,0,0"/>
+                                            <TextBlock Text="{Binding DisciplineName}" Foreground="#94A3B8" FontSize="11" Margin="0,3,0,0"/>
                                         </StackPanel>
 
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Border Background="#2563EB" CornerRadius="4" Padding="6,2" Margin="0,0,6,0">
-                                                <TextBlock Text="{Binding CurrentVersionTag}" Foreground="White" FontSize="11" FontWeight="Bold"/>
+                                            <Border Background="#4B6A5E" CornerRadius="4" Padding="7,2" Margin="0,0,4,0">
+                                                <TextBlock Text="{Binding CurrentVersionTag}" Foreground="#FFFFFF" FontSize="11" FontWeight="Bold"/>
                                             </Border>
                                         </StackPanel>
                                     </Grid>
@@ -234,7 +281,7 @@
             </Border>
 
             <!-- Panel Derecho: Historial de Versiones e Inmutabilidad -->
-            <Border Grid.Column="2" Background="#27272A" CornerRadius="8" Padding="12">
+            <Border Grid.Column="2" Background="#18211D" BorderBrush="#2C3A33" BorderThickness="1" CornerRadius="8" Padding="12">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -248,7 +295,7 @@
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="HISTORIAL DE VERSIONES (TRAZABILIDAD ISO 9001)" FontSize="11" FontWeight="Bold" Foreground="#CBD5E1" VerticalAlignment="Center"/>
+                        <TextBlock Text="HISTORIAL DE VERSIONES (TRAZABILIDAD ISO 19650)" FontSize="11" FontWeight="Bold" Foreground="#E2E8F0" VerticalAlignment="Center"/>
                         <Button Grid.Column="1" 
                                 Content="📂 Abrir Esta Versión" 
                                 Command="{Binding OpenSelectedVersionInRevitCommand}" 
@@ -269,16 +316,17 @@
                     <ListView Grid.Row="1" 
                               ItemsSource="{Binding Versions}" 
                               SelectedItem="{Binding SelectedVersion}"
-                              Background="Transparent"
-                              BorderThickness="0"
-                              Foreground="#F4F4F5">
+                              Background="#121815"
+                              BorderBrush="#25322B"
+                              BorderThickness="1"
+                              Foreground="#F1F5F9">
                         <ListView.View>
                             <GridView>
-                                <GridViewColumn Header="Versión" Width="70">
+                                <GridViewColumn Header="Versión" Width="75">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
-                                            <Border Background="#1E3A8A" CornerRadius="4" Padding="6,2">
-                                                <TextBlock Text="{Binding VersionTag}" FontWeight="Bold" Foreground="#93C5FD"/>
+                                            <Border Background="#1C382F" BorderBrush="#2D5A4A" BorderThickness="1" CornerRadius="4" Padding="6,2">
+                                                <TextBlock Text="{Binding VersionTag}" FontWeight="Bold" Foreground="#A7F3D0"/>
                                             </Border>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
@@ -287,7 +335,7 @@
                                 <GridViewColumn Header="Nota de Cambio (Commit)" Width="280">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding CommitMessage}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding CommitMessage}" TextTrimming="CharacterEllipsis" Foreground="#F1F5F9"/>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
@@ -298,7 +346,7 @@
                                 <GridViewColumn Header="Firma SHA-256" Width="120">
                                     <GridViewColumn.CellTemplate>
                                         <DataTemplate>
-                                            <TextBlock Text="{Binding ChecksumSha256}" FontFamily="Consolas" FontSize="10" Foreground="#A1A1AA" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding ChecksumSha256}" FontFamily="Consolas" FontSize="10" Foreground="#94A3B8" TextTrimming="CharacterEllipsis"/>
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
@@ -308,24 +356,24 @@
 
                     <!-- Botones de Federación Web y Portal Cliente -->
                     <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-                        <Button Content="👁 Portal Cliente y BCF"
+                        <Button Content="👁 Portal Cliente y BCF 2.1"
                                 Command="{Binding OpenClientPortalManagerCommand}"
-                                Style="{StaticResource PrimaryButton}"
-                                Background="#7C3AED"
+                                Style="{StaticResource PurplePortalButton}"
                                 Padding="14,8"
                                 Margin="0,0,8,0"
-                                ToolTip="Configura contraseña, logo corporativo con paleta automática, enlace solo visualización e incidencias BCF 2.1"/>
-                        <Button Content="Visualizar Federado en Web (OpenBIM 3D)" 
+                                ToolTip="Abre la gestión del Portal Cliente, incidencias BCF y roles de Marcona 220"/>
+                        <Button Content="🌐 Visualizar Federado en Web (OpenBIM 3D)" 
                                 Command="{Binding OpenInWebCommand}" 
                                 Style="{StaticResource AccentWebButton}" 
-                                Padding="14,8"/>
+                                Padding="14,8"
+                                ToolTip="Abre el Visor 3D federado de Marcona 220 en el navegador"/>
                     </StackPanel>
                 </Grid>
             </Border>
         </Grid>
 
-        <!-- 4. Caja de Subida de Versión (Check-in con Estándar ISO 9001) -->
-        <Border Grid.Row="3" Background="#1E293B" CornerRadius="8" Padding="14" Margin="0,0,0,10" BorderBrush="#334155" BorderThickness="1">
+        <!-- 4. Caja de Subida de Versión (Check-in con Estándar ISO 19650) -->
+        <Border Grid.Row="3" Background="#18211D" BorderBrush="#2C3A33" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,10">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -333,13 +381,13 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0" Margin="0,0,14,0">
-                    <TextBlock Text="REGISTRO DE NUEVA VERSIÓN (CHECK-IN AUDITABLE):" FontSize="11" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,6"/>
+                    <TextBlock Text="REGISTRO DE NUEVA VERSIÓN (CHECK-IN AUDITABLE ISO 19650):" FontSize="11" FontWeight="Bold" Foreground="#34D399" Margin="0,0,0,6"/>
                     <TextBox Text="{Binding CommitNote, UpdateSourceTrigger=PropertyChanged}" 
                              Height="34" 
                              VerticalContentAlignment="Center"
-                             Background="#0F172A" 
-                             Foreground="#F8FAFC" 
-                             BorderBrush="#475569"
+                             Background="#121815" 
+                             Foreground="#F1F5F9" 
+                             BorderBrush="#2C3A33"
                              Padding="8,0"
                              FontSize="12"/>
                 </StackPanel>
@@ -367,14 +415,14 @@
                          Height="6"
                          Margin="0,0,0,4"
                          Visibility="{Binding IsUploading, Converter={StaticResource BoolToVis}}"
-                         Foreground="#38BDF8"
-                         Background="#1E293B"
+                         Foreground="#10B981"
+                         Background="#161E1A"
                          BorderThickness="0"/>
 
             <!-- Textos de Estado y Detalle de MB -->
             <Grid Grid.Row="1">
                 <TextBlock Text="{Binding StatusMessage}" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center"/>
-                <TextBlock Text="{Binding UploadProgressDetail}" HorizontalAlignment="Right" Foreground="#38BDF8" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding UploadProgressDetail}" HorizontalAlignment="Right" Foreground="#34D399" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </Grid>
         </Grid>
     </Grid>

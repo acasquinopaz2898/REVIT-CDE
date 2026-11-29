@@ -17,6 +17,8 @@ WORKDIR /app
 COPY --from=build /out ./
 # Incluir el bundle del plugin de Revit para permitir Auto-Update desde la nube
 COPY plugin_bundle/ ./plugin_bundle/
+# Incluir almacenamiento semilla persistente para Marcona 220, modelo 3D GLB, logo y BCF issues
+COPY src/RevitCDE.Server/seed_storage/ ./seed_storage/
 
 ENV ASPNETCORE_ENVIRONMENT=Production
 ENV CdeStorage__RootPath=/data/cde_storage

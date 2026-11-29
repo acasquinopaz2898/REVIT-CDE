@@ -16,6 +16,7 @@ namespace RevitCDE.Server.Repositories
     /// </summary>
     public class JsonFileCdeRepository : ICdeRepository
     {
+        private readonly string _absRoot;
         private readonly string _metadataFilePath;
         private readonly SemaphoreSlim _lock = new SemaphoreSlim(1, 1);
         private List<Project> _projects = new List<Project>();
@@ -29,13 +30,13 @@ namespace RevitCDE.Server.Repositories
         public JsonFileCdeRepository(IConfiguration config)
         {
             string root = config["CdeStorage:RootPath"] ?? "cde_storage";
-            string absRoot = Path.IsPathRooted(root) ? root : Path.Combine(AppContext.BaseDirectory, root);
-            if (!Directory.Exists(absRoot))
+            _absRoot = Path.IsPathRooted(root) ? root : Path.Combine(AppContext.BaseDirectory, root);
+            if (!Directory.Exists(_absRoot))
             {
-                Directory.CreateDirectory(absRoot);
+                Directory.CreateDirectory(_absRoot);
             }
 
-            _metadataFilePath = Path.Combine(absRoot, "metadata.json");
+            _metadataFilePath = Path.Combine(_absRoot, "metadata.json");
             LoadOrSeed();
         }
 
@@ -56,13 +57,44 @@ namespace RevitCDE.Server.Repositories
                 catch { }
             }
 
-            // Datos semilla para arranque inmediato
+            // 1. Intentar cargar desde el almacenamiento semilla persistente (seed_storage)
+            string appBase = AppContext.BaseDirectory;
+            string[] candidateSeedDirs = new[]
+            {
+                Path.Combine(appBase, "seed_storage"),
+                Path.Combine(appBase, "..", "..", "..", "seed_storage"),
+                Path.Combine(appBase, "src", "RevitCDE.Server", "seed_storage")
+            };
+
+            foreach (var seedDir in candidateSeedDirs)
+            {
+                if (Directory.Exists(seedDir))
+                {
+                    try
+                    {
+                        CopyDirectoryRecursive(seedDir, _absRoot);
+                        if (File.Exists(_metadataFilePath))
+                        {
+                            string json = File.ReadAllText(_metadataFilePath);
+                            var loaded = JsonSerializer.Deserialize<List<Project>>(json, JsonOptions);
+                            if (loaded != null && loaded.Count > 0)
+                            {
+                                _projects = loaded;
+                                return;
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            // Datos semilla de respaldo para arranque inmediato si no existe seed_storage
             var demoProject = new Project
             {
                 Id = "proj-torre-prisma",
-                Code = "PRJ-001",
-                Name = "Torre Prisma - Corporativo",
-                Description = "Edificio de 24 niveles con sótanos, oficinas y áreas comerciales.",
+                Code = "marcona-220",
+                Name = "Marcona 220",
+                Description = "Proyecto Residencial Marcona 220",
                 CreatedBy = "Admin",
                 CreatedAtUtc = DateTime.UtcNow.AddDays(-10)
             };
@@ -702,6 +734,21 @@ namespace RevitCDE.Server.Repositories
         private static ModelFile CloneModel(ModelFile m)
         {
             return JsonSerializer.Deserialize<ModelFile>(JsonSerializer.Serialize(m, JsonOptions), JsonOptions)!;
+        }
+
+        private static void CopyDirectoryRecursive(string sourceDir, string targetDir)
+        {
+            Directory.CreateDirectory(targetDir);
+            foreach (var file in Directory.GetFiles(sourceDir))
+            {
+                string dest = Path.Combine(targetDir, Path.GetFileName(file));
+                File.Copy(file, dest, overwrite: true);
+            }
+            foreach (var sub in Directory.GetDirectories(sourceDir))
+            {
+                string destSub = Path.Combine(targetDir, Path.GetFileName(sub));
+                CopyDirectoryRecursive(sub, destSub);
+            }
         }
     }
 }

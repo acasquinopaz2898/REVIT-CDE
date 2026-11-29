@@ -15,6 +15,7 @@
 # Large local tunnel binary (not needed for Railway/Render)
 tools/
 
-# Keep compiled plugin bundle for cloud Auto-Update
+# Keep compiled plugin bundle for cloud Auto-Update and Web Installer
 !plugin_bundle/
 !plugin_bundle/*.dll
+!plugin_bundle/*.exe

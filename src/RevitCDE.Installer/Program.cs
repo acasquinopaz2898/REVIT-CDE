@@ -17,8 +17,8 @@ namespace RevitCDE.Installer
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
-            // Permitir modo silencioso si se pasa /silent
-            string serverUrl = "https://incl-improvements-lauderdale-stickers.trycloudflare.com";
+            // Servidor predeterminado en producción (Railway 24/7)
+            string serverUrl = "https://revit-cde-production.up.railway.app";
             bool silent = false;
 
             foreach (var arg in args)

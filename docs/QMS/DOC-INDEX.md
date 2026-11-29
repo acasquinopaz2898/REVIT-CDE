@@ -25,11 +25,14 @@ Este registro maestro establece el control, identificación, revisión, aprobaci
 | **QMS-ADR-002** | Patrones de Diseño y Clean Architecture en Plugin y API | ADR (Decisión Técnica) | 1.0.0 | 2026-11-17 | Solution Architect | Tech Lead | **VIGENTE** |
 | **QMS-ADR-003** | Pipeline de Extracción de Mallas glTF/GLB y Carga Web Directa | ADR (Decisión Técnica) | 1.0.0 | 2026-11-17 | Solution Architect | Tech Lead | **VIGENTE** |
 | **QMS-ADR-004** | Dynamic Shadow Loader & Hot-Reload para Add-ins de Revit | ADR (Decisión Técnica) | 1.0.0 | 2026-11-17 | Solution Architect | Tech Lead | **VIGENTE** |
+| **QMS-ADR-005** | Navegación Bidireccional BCF 2.1 y Recreación Vectorial de Cámaras en Revit | ADR (Decisión Técnica) | 1.0.0 | 2026-11-29 | Solution Architect | Tech Lead | **VIGENTE** |
+| **QMS-ADR-006** | Protocolo de Subsanación Asistida por IA en Dos Pasadas con Antigravity | ADR (Decisión Técnica) | 1.0.0 | 2026-11-29 | Solution Architect | Tech Lead | **VIGENTE** |
 | **QMS-STG-001** | Registro de Etapa 1: Core de Versionado y Sincronización | Registro de Etapa | 1.0.0 | 2026-11-17 | BIM Dev Team | Project Director | **COMPLETADO** |
 | **QMS-STG-002** | Registro de Etapa 2: Motor de Extracción Geométrica y Visor Web Real | Registro de Etapa | 1.1.0 | 2026-11-17 | BIM Dev Team | Project Director | **COMPLETADO** |
 | **QMS-STG-003** | Registro de Etapa 3: Control de Retroceso de Versiones y Visualización CAD Estilo ACC | Registro de Etapa | 1.2.0 | 2026-11-17 | BIM Dev Team | Project Director | **COMPLETADO** |
 | **QMS-STG-004** | Registro de Etapa 4: Túnel Cloudflare y Conectividad Remota Multi-Sede (BIM CDE) | Registro de Etapa | 1.0.0 | 2026-11-17 | BIM Dev Team | Project Director | **COMPLETADO** |
 | **QMS-STG-005** | Registro de Etapa 5: Instalador Web (.exe) y Auto-Actualizador en Caliente (Hot-Reload) | Registro de Etapa | 1.0.0 | 2026-11-17 | BIM Dev Team | Project Director | **COMPLETADO** |
+| **QMS-STG-006** | Registro de Etapa 6: Portal Cliente 3D, Auditoría BCF 2.1 y Subsanación Asistida por IA | Registro de Etapa | 1.0.0 | 2026-11-29 | BIM Dev Team | Project Director | **COMPLETADO** |
 
 ---
 

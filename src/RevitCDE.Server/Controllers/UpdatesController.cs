@@ -22,7 +22,7 @@ namespace RevitCDE.Server.Controllers
                 }
                 dir = Path.GetDirectoryName(dir);
             }
-            return @"c:\Users\usuario\Desktop\SCRIPTS DE DYNAMO CHRSITIAN\RevitCDE";
+            return AppContext.BaseDirectory;
         }
 
         private static string ResolvePluginFile(string fileName, params string[] fallbackDirs)
@@ -99,11 +99,16 @@ namespace RevitCDE.Server.Controllers
         [HttpGet("api/installer/download")]
         public IActionResult DownloadInstaller()
         {
-            string installerPath = Path.Combine(
-                SolutionRoot, "src", "RevitCDE.Installer", "bin", "Debug", "net48", "RevitCDE-Setup.exe"
-            );
+            string[] possiblePaths = new[]
+            {
+                Path.Combine(AppContext.BaseDirectory, "plugin_bundle", "RevitCDE-Setup.exe"),
+                Path.Combine(SolutionRoot, "plugin_bundle", "RevitCDE-Setup.exe"),
+                Path.Combine(SolutionRoot, "src", "RevitCDE.Installer", "bin", "Release", "net48", "RevitCDE-Setup.exe"),
+                Path.Combine(SolutionRoot, "src", "RevitCDE.Installer", "bin", "Debug", "net48", "RevitCDE-Setup.exe")
+            };
 
-            if (!System.IO.File.Exists(installerPath))
+            string? installerPath = System.Linq.Enumerable.FirstOrDefault(possiblePaths, System.IO.File.Exists);
+            if (string.IsNullOrEmpty(installerPath))
             {
                 return NotFound("El instalador RevitCDE-Setup.exe aún no ha sido compilado en el servidor.");
             }

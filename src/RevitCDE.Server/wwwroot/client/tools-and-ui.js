@@ -240,13 +240,6 @@ let userRole = 'Cliente';
 let currentUsername = '';
 let currentRoleFilter = 'all';
 
-const QUICK_CREDENTIALS = {
-  'acasquinopaz': 'w1934s',
-  'mrisco': 'mrisco2026!',
-  'vvargas': 'vvargas2026!',
-  'checkin': 'checkin2026!'
-};
-
 function updateUserProfileUI(name, role) {
   const nameEl = document.getElementById('user-display-name');
   const roleEl = document.getElementById('user-role-pill');
@@ -1437,20 +1430,6 @@ document.getElementById('tour-next-btn').addEventListener('click', () => {
 document.getElementById('btn-client-login').addEventListener('click', handleLoginSubmit);
 document.getElementById('client-password-input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') handleLoginSubmit();
-});
-
-// Quick Access Role Pills
-document.querySelectorAll('.quick-pill').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const user = btn.getAttribute('data-user');
-    const uInput = document.getElementById('client-username-input');
-    const pInput = document.getElementById('client-password-input');
-    if (uInput) uInput.value = user;
-    if (pInput && QUICK_CREDENTIALS[user]) {
-      pInput.value = QUICK_CREDENTIALS[user];
-    }
-    pInput.focus();
-  });
 });
 
 // Password Show / Hide Toggle

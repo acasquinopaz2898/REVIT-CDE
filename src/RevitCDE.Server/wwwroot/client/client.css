@@ -1424,51 +1424,6 @@ input[type="checkbox"] {
   background: rgba(0, 0, 0, 0.05);
 }
 
-/* Selector de Acceso Rápido en Login */
-.quick-access-box {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 12px 14px;
-}
-
-.quick-access-lbl {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  letter-spacing: 0.4px;
-}
-
-.quick-pills-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.quick-pill {
-  background: #FFFFFF;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  padding: 5px 10px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-main);
-  cursor: pointer;
-  transition: all 0.15s ease;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.03);
-}
-
-.quick-pill:hover {
-  background: var(--brand-soft);
-  color: var(--brand-primary);
-  border-color: var(--brand-secondary);
-  transform: translateY(-1px);
-}
-
 /* User Profile Widget en Topbar */
 .user-profile-widget {
   position: relative;

@@ -152,11 +152,13 @@
 
                     <WrapPanel Grid.Row="0" Margin="0,0,0,10">
                         <Button Content="🔄 Actualizar" Click="BtnRefreshIssues_Click" Style="{StaticResource BtnSecondary}" Margin="0,0,6,4"/>
+                        <Button Content="📦 Sincronizar Section Box (Vista Activa)" Click="BtnSyncSectionBoxActive_Click" Style="{StaticResource BtnPrimary}" Margin="0,0,6,4"
+                                ToolTip="Aplica el Section Box (caja de sección) de la incidencia directamente a la vista 3D activa de Revit"/>
+                        <Button Content="🎥 Abrir Vista 3D BCF" Click="BtnOpenIssueViewInRevit_Click" Style="{StaticResource BtnSecondary}" Margin="0,0,6,4"
+                                ToolTip="Crea o abre una vista 3D isométrica dedicada CDE_BCF_# con su Section Box y selecciona el elemento"/>
                         <Button Content="📥 Importar BCF" Click="BtnImportBcf_Click" Style="{StaticResource BtnSecondary}" Margin="0,0,6,4"
                                 ToolTip="Importa incidencias, vistas y capturas desde un archivo .bcf o .bcfzip"/>
                         <Button Content="⬇ Exportar BCF 2.1" Click="BtnExportBcf_Click" Style="{StaticResource BtnSecondary}" Margin="0,0,6,4"/>
-                        <Button Content="🎥 Abrir Vista 3D en Revit" Click="BtnOpenIssueViewInRevit_Click" Style="{StaticResource BtnPrimary}" Margin="0,0,6,4"
-                                ToolTip="Crea/abre la vista 3D exacta del BCF en Revit con Section Box y selecciona el elemento"/>
                         <Button Content="🤖 Subsanar con Antigravity (IA)" Click="BtnRemediateWithAi_Click" Style="{StaticResource BtnAccent}" Margin="0,0,10,4"
                                 ToolTip="Envía la incidencia a Antigravity con protocolo obligatorio de 2 pasadas (primero diagnóstico, luego ejecución tras tu OK)"/>
                         <CheckBox x:Name="ChkOnlyMyIssues" Content="Solo mis incidencias" Foreground="#CBD5E1" VerticalAlignment="Center" Checked="ChkOnlyMyIssues_Changed" Unchecked="ChkOnlyMyIssues_Changed"/>
@@ -169,7 +171,7 @@
                             <ColumnDefinition Width="300"/>
                         </Grid.ColumnDefinitions>
 
-                        <ListView Grid.Column="0" x:Name="LstIssues" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" SelectionChanged="LstIssues_SelectionChanged">
+                        <ListView Grid.Column="0" x:Name="LstIssues" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" SelectionChanged="LstIssues_SelectionChanged" MouseDoubleClick="LstIssues_MouseDoubleClick">
                             <ListView.View>
                                 <GridView>
                                     <GridViewColumn Header="#" Width="38" DisplayMemberBinding="{Binding Number}"/>

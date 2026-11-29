@@ -356,7 +356,22 @@ namespace RevitCDE.Plugin.UI.Views
             }
         }
 
+        private async void BtnSyncSectionBoxActive_Click(object sender, RoutedEventArgs e)
+        {
+            await ExecuteNavigationAsync(preferActiveView: true);
+        }
+
         private async void BtnOpenIssueViewInRevit_Click(object sender, RoutedEventArgs e)
+        {
+            await ExecuteNavigationAsync(preferActiveView: false);
+        }
+
+        private async void LstIssues_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            await ExecuteNavigationAsync(preferActiveView: true);
+        }
+
+        private async Task ExecuteNavigationAsync(bool preferActiveView)
         {
             var selected = LstIssues.SelectedItem as CdeIssueDto;
             if (selected == null)
@@ -368,18 +383,19 @@ namespace RevitCDE.Plugin.UI.Views
             string resultMsg = string.Empty;
             Action<UIApplication> navAction = app =>
             {
-                resultMsg = RevitBcfViewNavigator.NavigateToIssueInRevit(app, selected);
+                resultMsg = RevitBcfViewNavigator.NavigateToIssueInRevit(app, selected, preferActiveView: preferActiveView);
             };
 
             try
             {
+                TxtStatus.Text = $"Sincronizando Section Box de Incidencia #{selected.Number}...";
                 if (_dispatcher != null) await _dispatcher.RunAsync(navAction, timeoutMs: 30000);
                 else navAction(_uiApp);
-                TxtStatus.Text = string.IsNullOrWhiteSpace(resultMsg) ? $"Vista #{selected.Number} abierta en Revit." : resultMsg;
+                TxtStatus.Text = string.IsNullOrWhiteSpace(resultMsg) ? $"Section Box aplicado para Incidencia #{selected.Number}." : resultMsg;
             }
             catch (Exception ex)
             {
-                MessageBox.Show("No se pudo abrir la vista del BCF en Revit:\n\n" + ex.Message, "Aviso", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("No se pudo sincronizar el Section Box en Revit:\n\n" + ex.Message, "Aviso", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 

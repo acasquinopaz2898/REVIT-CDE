@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Portal de Revisión BIM 3D — Modo Cliente</title>
-  <link rel="stylesheet" href="/client/client.css?v=20261129_auth2" />
+  <link rel="stylesheet" href="/client/client.css?v=20261129_ui3" />
   <script type="importmap">
   {
     "imports": {
@@ -22,7 +22,7 @@
       <div class="login-brand">
         <div class="login-logo-wrap" id="login-logo-wrap">
           <div class="login-default-mark" id="login-default-badge">
-            <svg class="ico" style="width:24px;height:24px;" viewBox="0 0 24 24"><path d="M12 2L3 7v10l9 5 9-5V7l-9-5z"/><path d="M3 7l9 5 9-5"/><path d="M12 22V12"/></svg>
+            <svg class="ico" style="width:26px;height:26px;" viewBox="0 0 24 24"><path d="M12 2L3 7v10l9 5 9-5V7l-9-5z"/><path d="M3 7l9 5 9-5"/><path d="M12 22V12"/></svg>
           </div>
           <img id="login-logo-img" alt="Logo Corporativo" style="display:none;" />
         </div>
@@ -32,7 +32,10 @@
 
       <div class="field-group" id="username-field-group">
         <label class="field-label" for="client-username-input">Usuario asignado</label>
-        <input id="client-username-input" class="input-ctrl" type="text" placeholder="Ej. usuario" autocomplete="username" />
+        <div class="input-icon-wrap">
+          <svg class="input-ico" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <input id="client-username-input" class="input-ctrl with-ico" type="text" placeholder="Ej. acasquinopaz" autocomplete="username" />
+        </div>
       </div>
 
       <div class="field-group" id="viewer-name-field-group" style="display:none;">
@@ -41,13 +44,30 @@
       </div>
 
       <div class="field-group" id="password-field-group">
-        <label class="field-label" for="client-password-input">Contraseña de acceso al proyecto</label>
-        <input id="client-password-input" class="input-ctrl" type="password" placeholder="Ingresa la contraseña proporcionada..." />
+        <label class="field-label" for="client-password-input">Contraseña de acceso</label>
+        <div class="input-icon-wrap">
+          <svg class="input-ico" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <input id="client-password-input" class="input-ctrl with-ico" type="password" placeholder="Ingresa tu contraseña..." />
+          <button type="button" class="pwd-toggle-btn" id="btn-pwd-toggle" title="Mostrar/Ocultar contraseña">
+            <svg id="pwd-eye-ico" class="ico ico-sm" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick role access selector -->
+      <div class="quick-access-box">
+        <span class="quick-access-lbl">Accesos rápidos del proyecto:</span>
+        <div class="quick-pills-row">
+          <button type="button" class="quick-pill" data-user="acasquinopaz" title="Administrador Principal">👑 Alejandro (Admin)</button>
+          <button type="button" class="quick-pill" data-user="mrisco" title="Auditor BIM">🔍 Michael (Auditor)</button>
+          <button type="button" class="quick-pill" data-user="vvargas" title="Auditor BIM">🔍 Veronica (Auditor)</button>
+          <button type="button" class="quick-pill" data-user="checkin" title="Cliente">🏢 Check-In (Cliente)</button>
+        </div>
       </div>
 
       <div id="login-error" class="login-error"></div>
 
-      <button id="btn-client-login" class="btn btn-primary btn-pill" style="width:100%; padding:12px; font-size:13.5px;">
+      <button id="btn-client-login" class="btn btn-primary btn-pill" style="width:100%; padding:13px; font-size:13.5px; font-weight:700;">
         Ingresar al Visor 3D
       </button>
     </div>
@@ -97,6 +117,34 @@
         <button class="top-chip-btn" id="btn-fullscreen" title="Pantalla completa" style="padding:7px 9px;">
           <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
         </button>
+      </div>
+
+      <!-- User Profile Widget (Avatar, Role & Menu) -->
+      <div class="user-profile-widget" id="user-profile-widget">
+        <div class="user-avatar-badge" id="user-avatar-badge">AC</div>
+        <div class="user-info-wrap">
+          <span class="user-display-name" id="user-display-name">Alejandro Casquino</span>
+          <span class="user-role-pill role-admin" id="user-role-pill">Administrador Principal</span>
+        </div>
+        <button class="user-menu-trigger" id="user-menu-trigger" title="Opciones de cuenta">
+          <svg class="ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+
+        <div class="user-dropdown-menu" id="user-dropdown-menu" style="display:none;">
+          <div class="dropdown-header">
+            <strong id="dropdown-user-name">Alejandro Casquino</strong>
+            <span id="dropdown-user-role" class="dropdown-sub">Administrador Principal</span>
+          </div>
+          <div class="dropdown-divider"></div>
+          <button class="dropdown-item" id="btn-open-user-mgr" style="display:none;">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span>Gestión de Accesos (Admin)</span>
+          </button>
+          <button class="dropdown-item text-danger" id="btn-user-logout">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span>Cerrar Sesión</span>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -188,7 +236,17 @@
         <!-- PANE 4: INCIDENCIAS ACC + BCF -->
         <div class="panel-pane" id="pane-issues">
           <div class="card">
-            <button class="btn btn-primary" id="btn-new-issue-pin" style="width:100%;">Colocar Pin de Incidencia en 3D</button>
+            <button class="btn btn-primary" id="btn-new-issue-pin" style="width:100%; display:flex; align-items:center; justify-content:center; gap:8px;">
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+              <span>Colocar Pin de Incidencia en 3D</span>
+            </button>
+
+            <!-- Segmented Role Filter -->
+            <div class="seg-role-filter" id="seg-role-filter">
+              <button class="seg-btn active" data-role-filter="all">Todas</button>
+              <button class="seg-btn" data-role-filter="client" title="Observaciones reportadas por el Cliente Check-In">🏢 Cliente</button>
+              <button class="seg-btn" data-role-filter="audit" title="Incidencias técnicas de Auditores BIM">🔍 Auditoría</button>
+            </div>
             <div style="display:flex; gap:6px;">
               <select id="issue-filter-status" class="select-ctrl" style="flex:1; padding:6px 9px; font-size:11.5px;">
                 <option value="all">Todos los estados</option>
@@ -546,8 +604,58 @@
     </div>
   </div>
 
+  <!-- ================= MODAL GESTIÓN DE USUARIOS (SOLO ADMINISTRADOR PRINCIPAL) ================= -->
+  <div class="modal-overlay" id="user-mgr-modal" style="display:none;">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div style="display:flex; align-items:center; gap:9px;">
+          <div class="modal-header-icon">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </div>
+          <div>
+            <div class="modal-title">Gestión de Usuarios y Accesos al CDE</div>
+            <div class="modal-sub">Proyecto Residencial Marcona 220 · Control de Permisos</div>
+          </div>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="btn-close-user-mgr" style="padding:4px 8px;">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="hierarchy-banner">
+          <div class="h-col">
+            <span class="h-role role-admin">👑 Administrador Principal</span>
+            <span class="h-desc">Visibilidad total: ve todo lo que hacen todos los usuarios.</span>
+          </div>
+          <div class="h-col">
+            <span class="h-role role-auditor">🔍 Auditores BIM</span>
+            <span class="h-desc">Ven todo lo que hace el cliente y auditan el modelo técnico.</span>
+          </div>
+          <div class="h-col">
+            <span class="h-role role-client">🏢 Cliente Check-In</span>
+            <span class="h-desc">Acceso al visor 3D, incidencias propias y observaciones públicas.</span>
+          </div>
+        </div>
+
+        <div class="users-table-wrap">
+          <table class="users-table">
+            <thead>
+              <tr>
+                <th>Usuario</th>
+                <th>Nombre</th>
+                <th>Rol</th>
+                <th>Jerarquía de Visibilidad</th>
+                <th>Acceso</th>
+              </tr>
+            </thead>
+            <tbody id="user-mgr-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="/client/tools-and-ui.js?v=20261129_auth2"></script>
+  <script type="module" src="/client/tools-and-ui.js?v=20261129_ui3"></script>
 </body>
 </html>

@@ -209,13 +209,19 @@ async function bootstrap() {
 
     const savedToken = sessionStorage.getItem(`cde_client_token_${projectId}`);
     const savedName = sessionStorage.getItem(`cde_client_name_${projectId}`);
+    const savedRole = sessionStorage.getItem(`cde_client_role_${projectId}`);
+    const savedUname = sessionStorage.getItem(`cde_client_uname_${projectId}`);
     if (savedName) {
       viewerName = savedName;
-      document.getElementById('viewer-name-input').value = savedName;
+      const vInput = document.getElementById('viewer-name-input');
+      if (vInput) vInput.value = savedName;
     }
+    if (savedRole) userRole = savedRole;
+    if (savedUname) currentUsername = savedUname;
 
     if (savedToken) {
       clientToken = savedToken;
+      updateUserProfileUI(viewerName, userRole);
       const ok = await tryEnterPortal();
       if (ok) return;
     }
@@ -228,6 +234,65 @@ function showLoginError(msg) {
   const el = document.getElementById('login-error');
   el.textContent = msg;
   el.style.display = 'block';
+}
+
+let userRole = 'Cliente';
+let currentUsername = '';
+let currentRoleFilter = 'all';
+
+const QUICK_CREDENTIALS = {
+  'acasquinopaz': 'w1934s',
+  'mrisco': 'mrisco2026!',
+  'vvargas': 'vvargas2026!',
+  'checkin': 'checkin2026!'
+};
+
+function updateUserProfileUI(name, role) {
+  const nameEl = document.getElementById('user-display-name');
+  const roleEl = document.getElementById('user-role-pill');
+  const avatarEl = document.getElementById('user-avatar-badge');
+  const dropNameEl = document.getElementById('dropdown-user-name');
+  const dropRoleEl = document.getElementById('dropdown-user-role');
+  const adminBtn = document.getElementById('btn-open-user-mgr');
+
+  const displayName = name || 'Usuario';
+  const displayRole = role || 'Cliente';
+
+  if (nameEl) nameEl.textContent = displayName;
+  if (dropNameEl) dropNameEl.textContent = displayName;
+  if (dropRoleEl) dropRoleEl.textContent = displayRole;
+
+  const initials = displayName
+    .split(' ')
+    .filter(Boolean)
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase() || 'US';
+  if (avatarEl) avatarEl.textContent = initials;
+
+  if (roleEl) {
+    roleEl.textContent = displayRole;
+    roleEl.className = 'user-role-pill';
+    const rLower = displayRole.toLowerCase();
+    if (rLower.includes('admin')) {
+      roleEl.classList.add('role-admin');
+    } else if (rLower.includes('auditor')) {
+      roleEl.classList.add('role-auditor');
+    } else {
+      roleEl.classList.add('role-client');
+    }
+  }
+
+  if (adminBtn) {
+    adminBtn.style.display = displayRole.toLowerCase().includes('admin') ? 'flex' : 'none';
+  }
+
+  const isClient = displayRole.toLowerCase().includes('cliente');
+  const importBtn = document.getElementById('btn-import-bcf');
+  if (importBtn) {
+    importBtn.style.display = isClient ? 'none' : 'block';
+  }
 }
 
 async function handleLoginSubmit() {
@@ -250,10 +315,16 @@ async function handleLoginSubmit() {
     }
 
     clientToken = data.token;
-    viewerName = data.viewerName || nameVal;
+    viewerName = data.viewerName || effectiveUser;
+    userRole = data.role || 'Cliente';
+    currentUsername = data.username || effectiveUser;
+
     sessionStorage.setItem(`cde_client_token_${projectId}`, clientToken);
     sessionStorage.setItem(`cde_client_name_${projectId}`, viewerName);
+    sessionStorage.setItem(`cde_client_role_${projectId}`, userRole);
+    sessionStorage.setItem(`cde_client_uname_${projectId}`, currentUsername);
 
+    updateUserProfileUI(viewerName, userRole);
     await tryEnterPortal();
   } catch {
     showLoginError('Error de conexión al validar el acceso.');
@@ -271,6 +342,7 @@ async function tryEnterPortal() {
 
   manifest = await res.json();
   document.getElementById('login-gate').classList.add('hidden');
+  updateUserProfileUI(viewerName, userRole);
 
   if (!viewer) {
     initViewerEngine();
@@ -553,7 +625,9 @@ function updateActiveMeasureDisplay() {
 
 async function loadMeasurements() {
   try {
-    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/measurements`);
+    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/measurements`, {
+      headers: { 'X-Client-Token': clientToken || '' }
+    });
     if (!res.ok) return;
     savedMeasurements = await res.json();
     renderSavedMeasurements();
@@ -606,7 +680,7 @@ async function savePendingMeasurement() {
 
   const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/measurements`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Client-Token': clientToken || '' },
     body: JSON.stringify({
       label,
       pointA: pendingMeasure.pointA,
@@ -628,7 +702,9 @@ async function savePendingMeasurement() {
 // ================= ACC ISSUES + BCF 2.1 =================
 async function loadIssues() {
   try {
-    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/issues`);
+    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/issues`, {
+      headers: { 'X-Client-Token': clientToken || '' }
+    });
     if (!res.ok) return;
     issues = await res.json();
     renderIssuesList();
@@ -645,6 +721,20 @@ function renderIssuesList() {
   badge.style.display = issues.length > 0 ? 'flex' : 'none';
 
   let filtered = filterStatus === 'all' ? issues : issues.filter((i) => i.status === filterStatus);
+
+  if (currentRoleFilter === 'client') {
+    filtered = filtered.filter((i) =>
+      (i.createdBy || '').toLowerCase().includes('cliente') ||
+      (i.createdBy || '').toLowerCase().includes('checkin') ||
+      (i.type || '').toLowerCase().includes('cliente')
+    );
+  } else if (currentRoleFilter === 'audit') {
+    filtered = filtered.filter((i) =>
+      !(i.createdBy || '').toLowerCase().includes('cliente') &&
+      !(i.createdBy || '').toLowerCase().includes('checkin')
+    );
+  }
+
   if (onlyMine && viewerName) {
     const me = viewerName.toLowerCase();
     filtered = filtered.filter((i) =>
@@ -655,13 +745,18 @@ function renderIssuesList() {
   list.innerHTML = '';
 
   if (filtered.length === 0) {
-    list.innerHTML = `<div style="font-size:11.5px; color:var(--text-muted); text-align:center; padding:12px;">Sin incidencias registradas. Usa "Colocar Pin" para crear la primera.</div>`;
+    list.innerHTML = `<div style="font-size:11.5px; color:var(--text-muted); text-align:center; padding:12px;">Sin incidencias registradas con este filtro.</div>`;
     return;
   }
 
   filtered.forEach((iss) => {
     const stClass = `st-${(iss.status || 'Open').replace(/\s+/g, '')}`;
     const prClass = `pr-${iss.priority || 'Media'}`;
+    const isClientCreated =
+      (iss.createdBy || '').toLowerCase().includes('cliente') ||
+      (iss.createdBy || '').toLowerCase().includes('checkin');
+    const authorRoleTag = isClientCreated ? '🏢 Cliente Check-In' : (iss.createdBy || 'Auditor BIM');
+
     const card = document.createElement('div');
     card.className = 'card';
     card.style.cursor = 'pointer';
@@ -670,13 +765,16 @@ function renderIssuesList() {
         <strong style="font-size:12.5px;">#${iss.number} · ${escapeHtml(iss.title)}</strong>
         <span class="badge ${stClass}">${escapeHtml(iss.status)}</span>
       </div>
-      <div class="card-row" style="font-size:11px; color:var(--text-muted);">
+      <div class="card-row" style="font-size:11px; color:var(--text-muted); margin-top:2px;">
         <span>${escapeHtml(iss.type)} · ${escapeHtml(iss.discipline)}</span>
         <span class="badge ${prClass}">${escapeHtml(iss.priority)}</span>
       </div>
-      ${iss.location ? `<div style="font-size:11px; color:var(--brand-primary); font-weight:600;">${escapeHtml(iss.location)}</div>` : ''}
-      <div style="font-size:10.5px; color:var(--text-muted);">
-        Responsable: ${escapeHtml(iss.assignedTo || 'Sin asignar')} · ${(iss.comments || []).length} comentario(s)
+      ${iss.location ? `<div style="font-size:11px; color:var(--brand-primary); font-weight:600; margin-top:2px;">${escapeHtml(iss.location)}</div>` : ''}
+      <div class="card-row" style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">
+        <span class="issue-creator-badge ${isClientCreated ? 'from-client' : ''}">
+          ${isClientCreated ? '🏢' : '👤'} ${escapeHtml(authorRoleTag)}
+        </span>
+        <span>${(iss.comments || []).length} comentario(s)</span>
       </div>
     `;
     card.addEventListener('click', () => {
@@ -1340,6 +1438,126 @@ document.getElementById('btn-client-login').addEventListener('click', handleLogi
 document.getElementById('client-password-input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') handleLoginSubmit();
 });
+
+// Quick Access Role Pills
+document.querySelectorAll('.quick-pill').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const user = btn.getAttribute('data-user');
+    const uInput = document.getElementById('client-username-input');
+    const pInput = document.getElementById('client-password-input');
+    if (uInput) uInput.value = user;
+    if (pInput && QUICK_CREDENTIALS[user]) {
+      pInput.value = QUICK_CREDENTIALS[user];
+    }
+    pInput.focus();
+  });
+});
+
+// Password Show / Hide Toggle
+document.getElementById('btn-pwd-toggle')?.addEventListener('click', () => {
+  const pInput = document.getElementById('client-password-input');
+  if (!pInput) return;
+  const isPwd = pInput.type === 'password';
+  pInput.type = isPwd ? 'text' : 'password';
+  const eye = document.getElementById('pwd-eye-ico');
+  if (eye) {
+    eye.innerHTML = isPwd
+      ? '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>'
+      : '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>';
+  }
+});
+
+// Segmented Role Filter for Issues (Todas / Cliente / Auditoría)
+document.querySelectorAll('#seg-role-filter .seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#seg-role-filter .seg-btn').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentRoleFilter = btn.getAttribute('data-role-filter') || 'all';
+    renderIssuesList();
+  });
+});
+
+// User Profile Menu & Logout
+const userMenuTrigger = document.getElementById('user-menu-trigger');
+const userDropdownMenu = document.getElementById('user-dropdown-menu');
+if (userMenuTrigger && userDropdownMenu) {
+  userMenuTrigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isShown = userDropdownMenu.style.display === 'flex';
+    userDropdownMenu.style.display = isShown ? 'none' : 'flex';
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!userDropdownMenu.contains(e.target) && e.target !== userMenuTrigger) {
+      userDropdownMenu.style.display = 'none';
+    }
+  });
+}
+
+document.getElementById('btn-user-logout')?.addEventListener('click', () => {
+  sessionStorage.removeItem(`cde_client_token_${projectId}`);
+  sessionStorage.removeItem(`cde_client_name_${projectId}`);
+  sessionStorage.removeItem(`cde_client_role_${projectId}`);
+  sessionStorage.removeItem(`cde_client_uname_${projectId}`);
+  if (userDropdownMenu) userDropdownMenu.style.display = 'none';
+  document.getElementById('login-gate').classList.remove('hidden');
+  showToast('Has cerrado sesión correctamente.');
+});
+
+// User Management Modal (Solo Administrador Principal)
+document.getElementById('btn-open-user-mgr')?.addEventListener('click', () => {
+  if (userDropdownMenu) userDropdownMenu.style.display = 'none';
+  openUserManagementModal();
+});
+
+document.getElementById('btn-close-user-mgr')?.addEventListener('click', () => {
+  const modal = document.getElementById('user-mgr-modal');
+  if (modal) modal.style.display = 'none';
+});
+
+async function openUserManagementModal() {
+  const modal = document.getElementById('user-mgr-modal');
+  const tbody = document.getElementById('user-mgr-tbody');
+  if (!modal || !tbody) return;
+
+  tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:18px;">Cargando usuarios...</td></tr>';
+  modal.style.display = 'flex';
+
+  try {
+    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/users`);
+    if (!res.ok) throw new Error();
+    const list = await res.json();
+
+    tbody.innerHTML = '';
+    list.forEach((u) => {
+      const isAdm = (u.role || '').toLowerCase().includes('admin');
+      const isAud = (u.role || '').toLowerCase().includes('auditor');
+      const roleBadge = isAdm
+        ? '<span class="user-role-pill role-admin">👑 Administrador Principal</span>'
+        : isAud
+        ? '<span class="user-role-pill role-auditor">🔍 Auditor BIM</span>'
+        : '<span class="user-role-pill role-client">🏢 Cliente Check-In</span>';
+
+      const permDesc = isAdm
+        ? '<strong style="color:#B45309;">Visibilidad Total</strong> · Control absoluto de todo lo que hacen todos'
+        : isAud
+        ? '<strong style="color:#0F766E;">Auditoría Técnica</strong> · Ve todo lo que hace el cliente + auditoría'
+        : '<strong style="color:var(--brand-primary);">Cliente</strong> · Visualización 3D y observaciones propias';
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><code style="font-size:11.5px; font-weight:700; color:var(--brand-primary);">${escapeHtml(u.username)}</code></td>
+        <td><strong>${escapeHtml(u.displayName)}</strong></td>
+        <td>${roleBadge}</td>
+        <td><span style="font-size:11.5px;">${permDesc}</span></td>
+        <td><span style="color:var(--success); font-weight:700; font-size:11px;">● Habilitado</span></td>
+      `;
+      tbody.appendChild(tr);
+    });
+  } catch {
+    tbody.innerHTML = '<tr><td colspan="5" style="color:var(--danger); text-align:center; padding:14px;">No se pudo cargar la lista de usuarios.</td></tr>';
+  }
+}
 
 function escapeHtml(str) {
   return String(str ?? '')

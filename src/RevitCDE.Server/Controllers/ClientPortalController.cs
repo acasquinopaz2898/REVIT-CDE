@@ -504,7 +504,31 @@ namespace RevitCDE.Server.Controllers
         [HttpGet("api/projects/{projectId}/measurements")]
         public async Task<ActionResult<List<SavedMeasurement>>> GetMeasurements(string projectId)
         {
+            var project = await _repository.GetProjectByIdAsync(projectId);
+            if (project == null) return NotFound("Proyecto no encontrado.");
+
             var list = await _repository.GetMeasurementsByProjectIdAsync(projectId);
+
+            string? token = Request.Headers["X-Client-Token"].FirstOrDefault();
+            if (_authService.TryValidateToken(token, projectId, out var payload) && payload != null)
+            {
+                var cfg = project.ClientPortal ?? new ClientPortalConfig();
+                var user = cfg.Users?.FirstOrDefault(u =>
+                    string.Equals(u.Username, payload.ViewerName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(u.DisplayName, payload.ViewerName, StringComparison.OrdinalIgnoreCase));
+
+                string role = user?.Role ?? "Cliente";
+                if (string.Equals(role, "Cliente", StringComparison.OrdinalIgnoreCase))
+                {
+                    list = list.Where(m =>
+                        string.Equals(m.CreatedBy, payload.ViewerName, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(m.CreatedBy, user?.DisplayName, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(m.CreatedBy, user?.Username, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(m.CreatedBy, "Cliente", StringComparison.OrdinalIgnoreCase)
+                    ).ToList();
+                }
+            }
+
             return Ok(list);
         }
 
@@ -549,7 +573,38 @@ namespace RevitCDE.Server.Controllers
         [HttpGet("api/projects/{projectId}/issues")]
         public async Task<ActionResult<List<CdeIssueDto>>> GetIssues(string projectId)
         {
+            var project = await _repository.GetProjectByIdAsync(projectId);
+            if (project == null) return NotFound("Proyecto no encontrado.");
+
             var issues = await _repository.GetIssuesByProjectIdAsync(projectId);
+
+            string? token = Request.Headers["X-Client-Token"].FirstOrDefault();
+            if (_authService.TryValidateToken(token, projectId, out var payload) && payload != null)
+            {
+                var cfg = project.ClientPortal ?? new ClientPortalConfig();
+                var user = cfg.Users?.FirstOrDefault(u =>
+                    string.Equals(u.Username, payload.ViewerName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(u.DisplayName, payload.ViewerName, StringComparison.OrdinalIgnoreCase));
+
+                string role = user?.Role ?? "Cliente";
+
+                // Si el rol es Cliente: solo ve sus incidencias, las de tipo Observación Cliente o asignadas al cliente
+                if (string.Equals(role, "Cliente", StringComparison.OrdinalIgnoreCase))
+                {
+                    issues = issues.Where(i =>
+                        string.Equals(i.CreatedBy, payload.ViewerName, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(i.CreatedBy, user?.DisplayName, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(i.CreatedBy, user?.Username, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(i.CreatedBy, "Cliente", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(i.AssignedTo, payload.ViewerName, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(i.AssignedTo, user?.DisplayName, StringComparison.OrdinalIgnoreCase) ||
+                        i.Type.Contains("Cliente", StringComparison.OrdinalIgnoreCase) ||
+                        i.Labels.Any(l => l.Contains("Cliente", StringComparison.OrdinalIgnoreCase) || l.Contains("Público", StringComparison.OrdinalIgnoreCase))
+                    ).ToList();
+                }
+                // Si el rol es "Auditor BIM" o "Administrador Principal": ven todo lo del cliente y todo lo del equipo.
+            }
+
             var dtos = issues.Select(i => MapIssueDto(projectId, i)).ToList();
             return Ok(dtos);
         }

@@ -18,6 +18,21 @@ namespace RevitCDE.Core.Models
     }
 
     /// <summary>
+    /// Cuenta de usuario individual con contraseña propia para acceder al modelo y gestionar incidencias.
+    /// </summary>
+    public class ProjectUserAccount
+    {
+        public string Id { get; set; } = Guid.NewGuid().ToString("N");
+        public string Username { get; set; } = string.Empty;
+        public string DisplayName { get; set; } = string.Empty;
+        /// <summary>Auditor | Modelador | Cliente</summary>
+        public string Role { get; set; } = "Cliente";
+        public string PasswordHash { get; set; } = string.Empty;
+        public string PasswordSalt { get; set; } = string.Empty;
+        public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    }
+
+    /// <summary>
     /// Configuración por proyecto del Portal de Presentación para Clientes (solo visualización).
     /// </summary>
     public class ClientPortalConfig
@@ -31,6 +46,7 @@ namespace RevitCDE.Core.Models
         public BrandingPalette Theme { get; set; } = new BrandingPalette();
         public bool AllowClientIssues { get; set; } = true;
         public bool AllowClientBcfExport { get; set; } = true;
+        public List<ProjectUserAccount> Users { get; set; } = new List<ProjectUserAccount>();
         public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
     }
 

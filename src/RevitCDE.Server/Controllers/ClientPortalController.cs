@@ -27,6 +27,7 @@ namespace RevitCDE.Server.Controllers
         private readonly IStorageService _storageService;
         private readonly ClientAuthService _authService;
         private readonly BcfExportService _bcfService;
+        private readonly BcfImportService _bcfImportService;
 
         private static readonly JsonSerializerOptions JsonOpts = new JsonSerializerOptions
         {
@@ -37,12 +38,14 @@ namespace RevitCDE.Server.Controllers
             ICdeRepository repository,
             IStorageService storageService,
             ClientAuthService authService,
-            BcfExportService bcfService)
+            BcfExportService bcfService,
+            BcfImportService bcfImportService)
         {
             _repository = repository;
             _storageService = storageService;
             _authService = authService;
             _bcfService = bcfService;
+            _bcfImportService = bcfImportService;
         }
 
         // =========================================================================
@@ -161,6 +164,103 @@ namespace RevitCDE.Server.Controllers
         }
 
         // =========================================================================
+        // 1B. GESTIÓN DE USUARIOS POR PROYECTO (USUARIO + CONTRASEÑA + ROL)
+        // =========================================================================
+
+        [HttpGet("api/projects/{projectId}/users")]
+        public async Task<ActionResult<List<ProjectUserDto>>> GetProjectUsers(string projectId)
+        {
+            var project = await _repository.GetProjectByIdAsync(projectId);
+            if (project == null) return NotFound("Proyecto no encontrado.");
+
+            var users = (project.ClientPortal?.Users ?? new List<ProjectUserAccount>())
+                .Select(u => new ProjectUserDto
+                {
+                    Id = u.Id,
+                    Username = u.Username,
+                    DisplayName = u.DisplayName,
+                    Role = u.Role,
+                    CreatedAtUtc = u.CreatedAtUtc
+                })
+                .OrderBy(u => u.Username)
+                .ToList();
+
+            return Ok(users);
+        }
+
+        [HttpPost("api/projects/{projectId}/users")]
+        public async Task<ActionResult<ProjectUserDto>> UpsertProjectUser(
+            string projectId,
+            [FromBody] CreateProjectUserRequest req)
+        {
+            var project = await _repository.GetProjectByIdAsync(projectId);
+            if (project == null) return NotFound("Proyecto no encontrado.");
+            if (string.IsNullOrWhiteSpace(req.Username)) return BadRequest("El nombre de usuario es obligatorio.");
+
+            var cfg = project.ClientPortal ?? new ClientPortalConfig();
+            cfg.Users ??= new List<ProjectUserAccount>();
+
+            string uname = req.Username.Trim().ToLowerInvariant();
+            var existing = cfg.Users.FirstOrDefault(u => string.Equals(u.Username, uname, StringComparison.OrdinalIgnoreCase));
+
+            if (existing == null)
+            {
+                if (string.IsNullOrWhiteSpace(req.Password))
+                    return BadRequest("La contraseña es obligatoria para crear un usuario nuevo.");
+
+                var (hash, salt) = _authService.HashPassword(req.Password.Trim());
+                existing = new ProjectUserAccount
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Username = uname,
+                    DisplayName = string.IsNullOrWhiteSpace(req.DisplayName) ? req.Username.Trim() : req.DisplayName.Trim(),
+                    Role = string.IsNullOrWhiteSpace(req.Role) ? "Cliente" : req.Role.Trim(),
+                    PasswordHash = hash,
+                    PasswordSalt = salt,
+                    CreatedAtUtc = DateTime.UtcNow
+                };
+                cfg.Users.Add(existing);
+            }
+            else
+            {
+                if (!string.IsNullOrWhiteSpace(req.DisplayName)) existing.DisplayName = req.DisplayName.Trim();
+                if (!string.IsNullOrWhiteSpace(req.Role)) existing.Role = req.Role.Trim();
+                if (!string.IsNullOrWhiteSpace(req.Password))
+                {
+                    var (hash, salt) = _authService.HashPassword(req.Password.Trim());
+                    existing.PasswordHash = hash;
+                    existing.PasswordSalt = salt;
+                }
+            }
+
+            await _repository.UpdateClientPortalConfigAsync(projectId, cfg);
+            return Ok(new ProjectUserDto
+            {
+                Id = existing.Id,
+                Username = existing.Username,
+                DisplayName = existing.DisplayName,
+                Role = existing.Role,
+                CreatedAtUtc = existing.CreatedAtUtc
+            });
+        }
+
+        [HttpDelete("api/projects/{projectId}/users/{userId}")]
+        public async Task<IActionResult> DeleteProjectUser(string projectId, string userId)
+        {
+            var project = await _repository.GetProjectByIdAsync(projectId);
+            if (project == null) return NotFound("Proyecto no encontrado.");
+
+            var cfg = project.ClientPortal ?? new ClientPortalConfig();
+            cfg.Users ??= new List<ProjectUserAccount>();
+            var target = cfg.Users.FirstOrDefault(u => u.Id == userId);
+            if (target == null) return NotFound("Usuario no encontrado.");
+
+            cfg.Users.Remove(target);
+            await _repository.UpdateClientPortalConfigAsync(projectId, cfg);
+            return Ok(new { Deleted = true });
+        }
+
+        // =========================================================================
         // 2. ACCESO PÚBLICO + LOGIN + STREAM SOLO VISUALIZACIÓN PARA CLIENTES
         // =========================================================================
 
@@ -244,26 +344,54 @@ namespace RevitCDE.Server.Controllers
                 });
             }
 
-            bool requiresPwd = !string.IsNullOrEmpty(cfg.PasswordHash);
-            if (requiresPwd && !_authService.VerifyPassword(req.Password ?? string.Empty, cfg.PasswordHash, cfg.PasswordSalt))
+            var users = cfg.Users ?? new List<ProjectUserAccount>();
+            string viewerName = string.IsNullOrWhiteSpace(req.ViewerName) ? "Cliente" : req.ViewerName.Trim();
+            string resolvedUsername = string.Empty;
+            string resolvedRole = "Cliente";
+
+            if (users.Count > 0)
             {
-                return Unauthorized(new ClientLoginResponse
+                // Autenticación individual por Usuario + Contraseña
+                string uname = (req.Username ?? string.Empty).Trim().ToLowerInvariant();
+                var user = users.FirstOrDefault(u => string.Equals(u.Username, uname, StringComparison.OrdinalIgnoreCase));
+                if (user == null || !_authService.VerifyPassword(req.Password ?? string.Empty, user.PasswordHash, user.PasswordSalt))
                 {
-                    Success = false,
-                    Message = "Contraseña incorrecta. Verifica con tu coordinador BIM."
-                });
+                    return Unauthorized(new ClientLoginResponse
+                    {
+                        Success = false,
+                        Message = "Usuario o contraseña incorrectos. Verifica tus credenciales asignadas."
+                    });
+                }
+
+                viewerName = !string.IsNullOrWhiteSpace(user.DisplayName) ? user.DisplayName : user.Username;
+                resolvedUsername = user.Username;
+                resolvedRole = user.Role;
+            }
+            else
+            {
+                // Fallback: contraseña única del proyecto (si aún no se han creado usuarios individuales)
+                bool requiresPwd = !string.IsNullOrEmpty(cfg.PasswordHash);
+                if (requiresPwd && !_authService.VerifyPassword(req.Password ?? string.Empty, cfg.PasswordHash, cfg.PasswordSalt))
+                {
+                    return Unauthorized(new ClientLoginResponse
+                    {
+                        Success = false,
+                        Message = "Contraseña incorrecta. Verifica con tu coordinador BIM."
+                    });
+                }
             }
 
-            string viewerName = string.IsNullOrWhiteSpace(req.ViewerName) ? "Cliente" : req.ViewerName.Trim();
             var (token, expires) = _authService.IssueToken(projectId, viewerName);
 
             return Ok(new ClientLoginResponse
             {
                 Success = true,
                 Token = token,
+                Username = resolvedUsername,
                 ViewerName = viewerName,
+                Role = resolvedRole,
                 ExpiresAtUtc = expires,
-                Message = "Acceso autorizado en modo solo visualización."
+                Message = "Acceso autorizado."
             });
         }
 
@@ -546,6 +674,41 @@ namespace RevitCDE.Server.Controllers
         }
 
         /// <summary>
+        /// Importa un archivo estándar BCF 2.0 / 2.1 (.bcf / .bcfzip) y registra sus incidencias, vistas y capturas en el proyecto.
+        /// </summary>
+        [HttpPost("api/projects/{projectId}/issues/import/bcf")]
+        [RequestSizeLimit(209715200)] // 200 MB
+        public async Task<ActionResult<ImportBcfResultDto>> ImportIssuesFromBcf(
+            string projectId,
+            IFormFile bcfFile,
+            [FromForm] string? importedBy = null)
+        {
+            var project = await _repository.GetProjectByIdAsync(projectId);
+            if (project == null) return NotFound("Proyecto no encontrado.");
+            if (bcfFile == null || bcfFile.Length == 0) return BadRequest("Seleccione un archivo .bcf o .bcfzip válido.");
+
+            using var stream = bcfFile.OpenReadStream();
+            var parsed = await _bcfImportService.ParseBcfArchiveAsync(
+                projectId,
+                stream,
+                string.IsNullOrWhiteSpace(importedBy) ? "Auditor BIM" : importedBy.Trim());
+
+            var savedDtos = new List<CdeIssueDto>();
+            foreach (var iss in parsed)
+            {
+                var saved = await _repository.AddIssueAsync(projectId, iss);
+                savedDtos.Add(MapIssueDto(projectId, saved));
+            }
+
+            return Ok(new ImportBcfResultDto
+            {
+                ImportedCount = savedDtos.Count,
+                Message = $"{savedDtos.Count} incidencia(s) importada(s) desde {bcfFile.FileName}.",
+                Issues = savedDtos
+            });
+        }
+
+        /// <summary>
         /// Exporta todas las incidencias del proyecto en formato estándar buildingSMART BCF 2.1 (.bcf).
         /// </summary>
         [HttpGet("api/projects/{projectId}/issues/export/bcf")]
@@ -580,7 +743,7 @@ namespace RevitCDE.Server.Controllers
             if (!cfg.Enabled)
                 return (false, null, StatusCode(403, "El Portal Cliente está desactivado para este proyecto."));
 
-            bool requiresPwd = !string.IsNullOrEmpty(cfg.PasswordHash);
+            bool requiresPwd = !string.IsNullOrEmpty(cfg.PasswordHash) || (cfg.Users != null && cfg.Users.Count > 0);
             if (!requiresPwd)
                 return (true, project, null);
 
@@ -615,6 +778,7 @@ namespace RevitCDE.Server.Controllers
             bool hasLogo = !string.IsNullOrEmpty(cfg.LogoStoragePath);
             string displayTitle = string.IsNullOrWhiteSpace(cfg.ClientWelcomeTitle) ? project.Name : cfg.ClientWelcomeTitle;
 
+            bool hasUsers = cfg.Users != null && cfg.Users.Count > 0;
             return new ClientPortalPublicInfoDto
             {
                 ProjectId = project.Id,
@@ -623,7 +787,8 @@ namespace RevitCDE.Server.Controllers
                 ProjectName = project.Name,
                 ProjectDescription = project.Description,
                 Enabled = cfg.Enabled,
-                RequiresPassword = !string.IsNullOrEmpty(cfg.PasswordHash),
+                RequiresPassword = hasUsers || !string.IsNullOrEmpty(cfg.PasswordHash),
+                RequiresUsername = hasUsers,
                 WelcomeTitle = displayTitle,
                 Subtitle = string.IsNullOrWhiteSpace(cfg.ClientSubtitle) ? "Revisión Interactiva de Avance BIM 3D" : cfg.ClientSubtitle,
                 HasLogo = hasLogo,

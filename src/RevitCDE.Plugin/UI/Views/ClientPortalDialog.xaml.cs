@@ -21,6 +21,7 @@ namespace RevitCDE.Plugin.UI.Views
         private readonly UIApplication _uiApp;
         private readonly RevitExternalEventDispatcher _dispatcher;
         private ClientPortalPublicInfoDto _portalInfo;
+        private List<CdeIssueDto> _allIssues = new List<CdeIssueDto>();
 
         public ClientPortalDialog(
             CdeApiClient apiClient,
@@ -41,6 +42,7 @@ namespace RevitCDE.Plugin.UI.Views
             {
                 await LoadPortalConfigAsync();
                 await LoadIssuesAsync();
+                await LoadUsersAsync();
             };
         }
 
@@ -129,14 +131,76 @@ namespace RevitCDE.Plugin.UI.Views
         {
             try
             {
-                var list = await _apiClient.GetProjectIssuesAsync(_project.Id);
-                LstIssues.ItemsSource = list;
-                TxtStatus.Text = $"{list.Count} incidencia(s) sincronizadas.";
+                _allIssues = await _apiClient.GetProjectIssuesAsync(_project.Id);
+                ApplyIssuesFilter();
+                TxtStatus.Text = $"{_allIssues.Count} incidencia(s) sincronizadas.";
             }
             catch (Exception ex)
             {
                 TxtStatus.Text = $"Error al cargar incidencias: {ex.Message}";
             }
+        }
+
+        private void ApplyIssuesFilter()
+        {
+            if (ChkOnlyMyIssues != null && ChkOnlyMyIssues.IsChecked == true)
+            {
+                string me = Environment.UserName ?? string.Empty;
+                LstIssues.ItemsSource = _allIssues.FindAll(i =>
+                    (!string.IsNullOrEmpty(i.CreatedBy) && i.CreatedBy.IndexOf(me, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                    (!string.IsNullOrEmpty(i.AssignedTo) && i.AssignedTo.IndexOf(me, StringComparison.OrdinalIgnoreCase) >= 0));
+            }
+            else
+            {
+                LstIssues.ItemsSource = _allIssues;
+            }
+        }
+
+        private void ChkOnlyMyIssues_Changed(object sender, RoutedEventArgs e) => ApplyIssuesFilter();
+
+        private void LstIssues_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            var sel = LstIssues.SelectedItem as CdeIssueDto;
+            if (sel == null)
+            {
+                TxtIssueDetailTitle.Text = "Selecciona una incidencia";
+                TxtIssueDetailMeta.Text = string.Empty;
+                TxtIssueDetailDesc.Text = string.Empty;
+                ImgIssueSnapshot.Source = null;
+                return;
+            }
+
+            TxtIssueDetailTitle.Text = $"#{sel.Number} · {sel.Title}";
+            TxtIssueDetailMeta.Text = $"Estado: {sel.Status} | Prioridad: {sel.Priority}\nNivel: {sel.Location} | Asignado: {sel.AssignedTo}\nRevit ID: {sel.LinkedElementId}";
+            TxtIssueDetailDesc.Text = sel.Description ?? string.Empty;
+
+            if (sel.HasSnapshot && !string.IsNullOrWhiteSpace(sel.SnapshotUrl))
+            {
+                try
+                {
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.UriSource = new Uri(_apiClient.BaseUrl + sel.SnapshotUrl, UriKind.Absolute);
+                    bmp.EndInit();
+                    ImgIssueSnapshot.Source = bmp;
+                }
+                catch { ImgIssueSnapshot.Source = null; }
+            }
+            else
+            {
+                ImgIssueSnapshot.Source = null;
+            }
+        }
+
+        private async Task LoadUsersAsync()
+        {
+            try
+            {
+                var users = await _apiClient.GetProjectUsersAsync(_project.Id);
+                LstUsers.ItemsSource = users;
+            }
+            catch { }
         }
 
         private async void BtnSaveConfig_Click(object sender, RoutedEventArgs e)
@@ -268,7 +332,31 @@ namespace RevitCDE.Plugin.UI.Views
             await LoadIssuesAsync();
         }
 
-        private async void BtnFocusInRevit_Click(object sender, RoutedEventArgs e)
+        private async void BtnImportBcf_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "Importar Incidencias desde archivo BCF 2.0 / 2.1",
+                Filter = "Archivos BCF (*.bcf;*.bcfzip)|*.bcf;*.bcfzip"
+            };
+            if (dlg.ShowDialog() != true) return;
+
+            try
+            {
+                TxtStatus.Text = "Importando archivo BCF al proyecto...";
+                var res = await _apiClient.ImportProjectBcfAsync(_project.Id, dlg.FileName, Environment.UserName);
+                await LoadIssuesAsync();
+                TxtStatus.Text = res.Message;
+                MessageBox.Show(res.Message, "Importación BCF Exitosa", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                TxtStatus.Text = $"Error al importar BCF: {ex.Message}";
+                MessageBox.Show(ex.Message, "Error BCF", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async void BtnOpenIssueViewInRevit_Click(object sender, RoutedEventArgs e)
         {
             var selected = LstIssues.SelectedItem as CdeIssueDto;
             if (selected == null)
@@ -276,33 +364,117 @@ namespace RevitCDE.Plugin.UI.Views
                 MessageBox.Show("Selecciona una incidencia de la lista.", "Aviso", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-            if (string.IsNullOrWhiteSpace(selected.LinkedElementId) || !long.TryParse(selected.LinkedElementId, out long elemIdVal))
-            {
-                MessageBox.Show("Esta incidencia no tiene un Revit ElementId numérico vinculado.", "Aviso", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
 
-            Action<UIApplication> focusAction = app =>
+            string resultMsg = string.Empty;
+            Action<UIApplication> navAction = app =>
             {
-                var uidoc = app?.ActiveUIDocument;
-                if (uidoc == null) return;
-                var eid = new ElementId(elemIdVal);
-                if (uidoc.Document.GetElement(eid) != null)
-                {
-                    uidoc.Selection.SetElementIds(new List<ElementId> { eid });
-                    uidoc.ShowElements(eid);
-                }
+                resultMsg = RevitBcfViewNavigator.NavigateToIssueInRevit(app, selected);
             };
 
             try
             {
-                if (_dispatcher != null) await _dispatcher.RunAsync(focusAction);
-                else focusAction(_uiApp);
-                TxtStatus.Text = $"Elemento {elemIdVal} enfocado en Revit.";
+                if (_dispatcher != null) await _dispatcher.RunAsync(navAction, timeoutMs: 30000);
+                else navAction(_uiApp);
+                TxtStatus.Text = string.IsNullOrWhiteSpace(resultMsg) ? $"Vista #{selected.Number} abierta en Revit." : resultMsg;
             }
             catch (Exception ex)
             {
-                MessageBox.Show("No se pudo enfocar el elemento en Revit: " + ex.Message, "Aviso", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("No se pudo abrir la vista del BCF en Revit:\n\n" + ex.Message, "Aviso", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void BtnRemediateWithAi_Click(object sender, RoutedEventArgs e)
+        {
+            var selected = LstIssues.SelectedItem as CdeIssueDto;
+            if (selected == null)
+            {
+                MessageBox.Show("Selecciona primero la incidencia que deseas subsanar con Antigravity.", "Aviso", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var (_, briefPath) = AntigravityBridgeService.BuildAndCopyRemediationBrief(
+                _apiClient.BaseUrl, _project, selected, Environment.UserName);
+
+            TxtStatus.Text = $"Brief IA copiado al portapapeles para Incidencia #{selected.Number}.";
+            MessageBox.Show(
+                $"¡Brief de subsanación para Incidencia #{selected.Number} copiado al portapapeles!\n\n" +
+                $"• Archivo guardado: {briefPath}\n" +
+                $"• Protocolo incluido: Antigravity primero analizará el modelo en Revit (vía rvt-mcp), te explicará qué entendió y ESPERARÁ TU OK antes de modificar nada.\n" +
+                $"• Tras tu aprobación, ejecutará el cambio y dejará el comentario automático en el CDE.\n\n" +
+                $"Solo ve al chat de Antigravity y presiona Ctrl + V.",
+                "Listo para Subsanar con Antigravity (IA)",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+
+        private async void BtnAddQuickComment_Click(object sender, RoutedEventArgs e)
+        {
+            var selected = LstIssues.SelectedItem as CdeIssueDto;
+            string txt = TxtQuickComment.Text.Trim();
+            if (selected == null || string.IsNullOrWhiteSpace(txt)) return;
+
+            try
+            {
+                await _apiClient.AddIssueCommentAsync(_project.Id, selected.Id, Environment.UserName, txt);
+                TxtQuickComment.Clear();
+                await LoadIssuesAsync();
+                TxtStatus.Text = $"Comentario publicado en Incidencia #{selected.Number}.";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async void BtnSaveUser_Click(object sender, RoutedEventArgs e)
+        {
+            string username = TxtUserUsername.Text.Trim();
+            if (string.IsNullOrWhiteSpace(username))
+            {
+                MessageBox.Show("Ingresa un nombre de usuario.", "Aviso", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            try
+            {
+                string role = (CmbUserRole.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Content?.ToString() ?? "Cliente";
+                await _apiClient.UpsertProjectUserAsync(_project.Id, new CreateProjectUserRequest
+                {
+                    Username = username,
+                    DisplayName = TxtUserDisplayName.Text.Trim(),
+                    Role = role,
+                    Password = PwdUserPassword.Password ?? string.Empty
+                });
+                TxtUserUsername.Clear();
+                TxtUserDisplayName.Clear();
+                PwdUserPassword.Clear();
+                await LoadUsersAsync();
+                await LoadPortalConfigAsync();
+                TxtStatus.Text = $"Usuario '{username}' guardado.";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Error al guardar usuario", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async void BtnDeleteUser_Click(object sender, RoutedEventArgs e)
+        {
+            var sel = LstUsers.SelectedItem as ProjectUserDto;
+            if (sel == null) return;
+            if (MessageBox.Show($"¿Eliminar el acceso del usuario '{sel.Username}'?", "Confirmar", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+
+            try
+            {
+                await _apiClient.DeleteProjectUserAsync(_project.Id, sel.Id);
+                await LoadUsersAsync();
+                await LoadPortalConfigAsync();
+                TxtStatus.Text = $"Usuario '{sel.Username}' eliminado.";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 

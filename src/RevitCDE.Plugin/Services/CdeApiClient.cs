@@ -458,6 +458,60 @@ namespace RevitCDE.Plugin.Services
                 await httpStream.CopyToAsync(fileStream);
             }
         }
+
+        public async Task<ImportBcfResultDto> ImportProjectBcfAsync(string projectId, string bcfFilePath, string importedBy)
+        {
+            string url = $"{BaseUrl}/api/projects/{projectId}/issues/import/bcf";
+            using (var form = new MultipartFormDataContent())
+            using (var fs = File.OpenRead(bcfFilePath))
+            {
+                form.Add(new StreamContent(fs), "bcfFile", Path.GetFileName(bcfFilePath));
+                form.Add(new StringContent(importedBy ?? Environment.UserName), "importedBy");
+                var response = await _httpClient.PostAsync(url, form);
+                string json = await response.Content.ReadAsStringAsync();
+                if (!response.IsSuccessStatusCode)
+                    throw new InvalidOperationException($"Error al importar BCF: {json}");
+                return JsonConvert.DeserializeObject<ImportBcfResultDto>(json)!;
+            }
+        }
+
+        public async Task<IssueComment> AddIssueCommentAsync(string projectId, string issueId, string author, string text)
+        {
+            string url = $"{BaseUrl}/api/projects/{projectId}/issues/{issueId}/comments";
+            string body = JsonConvert.SerializeObject(new AddIssueCommentRequest { Author = author, Text = text });
+            var response = await _httpClient.PostAsync(url, new StringContent(body, Encoding.UTF8, "application/json"));
+            string json = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException($"Error al agregar comentario: {json}");
+            return JsonConvert.DeserializeObject<IssueComment>(json)!;
+        }
+
+        public async Task<List<ProjectUserDto>> GetProjectUsersAsync(string projectId)
+        {
+            string url = $"{BaseUrl}/api/projects/{projectId}/users";
+            var response = await _httpClient.GetAsync(url);
+            response.EnsureSuccessStatusCode();
+            string json = await response.Content.ReadAsStringAsync();
+            return JsonConvert.DeserializeObject<List<ProjectUserDto>>(json) ?? new List<ProjectUserDto>();
+        }
+
+        public async Task<ProjectUserDto> UpsertProjectUserAsync(string projectId, CreateProjectUserRequest req)
+        {
+            string url = $"{BaseUrl}/api/projects/{projectId}/users";
+            string body = JsonConvert.SerializeObject(req);
+            var response = await _httpClient.PostAsync(url, new StringContent(body, Encoding.UTF8, "application/json"));
+            string json = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException($"Error al guardar usuario: {json}");
+            return JsonConvert.DeserializeObject<ProjectUserDto>(json)!;
+        }
+
+        public async Task DeleteProjectUserAsync(string projectId, string userId)
+        {
+            string url = $"{BaseUrl}/api/projects/{projectId}/users/{userId}";
+            var response = await _httpClient.DeleteAsync(url);
+            response.EnsureSuccessStatusCode();
+        }
     }
 
     /// <summary>

@@ -147,6 +147,8 @@ function applyPortalBranding(info) {
   }
 
   document.getElementById('password-field-group').style.display = info.requiresPassword ? 'flex' : 'none';
+  document.getElementById('username-field-group').style.display = info.requiresUsername ? 'flex' : 'none';
+  document.getElementById('viewer-name-field-group').style.display = info.requiresUsername ? 'none' : 'flex';
 }
 
 // ================= BOOTSTRAP & AUTH =================
@@ -229,7 +231,8 @@ function showLoginError(msg) {
 }
 
 async function handleLoginSubmit() {
-  const nameVal = document.getElementById('viewer-name-input').value.trim() || 'Cliente';
+  const usernameVal = (document.getElementById('client-username-input')?.value || '').trim();
+  const nameVal = document.getElementById('viewer-name-input').value.trim() || usernameVal || 'Cliente';
   const pwdVal = document.getElementById('client-password-input').value;
   document.getElementById('login-error').style.display = 'none';
 
@@ -237,7 +240,7 @@ async function handleLoginSubmit() {
     const res = await fetch(`/api/client/projects/${encodeURIComponent(projectId)}/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: pwdVal, viewerName: nameVal })
+      body: JSON.stringify({ username: usernameVal, password: pwdVal, viewerName: nameVal })
     });
     const data = await res.json();
     if (!res.ok || !data.success) {
@@ -635,11 +638,19 @@ async function loadIssues() {
 function renderIssuesList() {
   const list = document.getElementById('issues-list');
   const filterStatus = document.getElementById('issue-filter-status').value;
+  const onlyMine = document.getElementById('chk-only-my-issues')?.checked || false;
   const badge = document.getElementById('badge-issues');
   badge.textContent = issues.length;
   badge.style.display = issues.length > 0 ? 'flex' : 'none';
 
-  const filtered = filterStatus === 'all' ? issues : issues.filter((i) => i.status === filterStatus);
+  let filtered = filterStatus === 'all' ? issues : issues.filter((i) => i.status === filterStatus);
+  if (onlyMine && viewerName) {
+    const me = viewerName.toLowerCase();
+    filtered = filtered.filter((i) =>
+      (i.createdBy || '').toLowerCase().includes(me) ||
+      (i.assignedTo || '').toLowerCase().includes(me)
+    );
+  }
   list.innerHTML = '';
 
   if (filtered.length === 0) {
@@ -1103,7 +1114,28 @@ function bindUiControls() {
   // Issues
   document.getElementById('btn-new-issue-pin').addEventListener('click', () => setTool('issuePin'));
   document.getElementById('issue-filter-status').addEventListener('change', renderIssuesList);
+  document.getElementById('chk-only-my-issues').addEventListener('change', renderIssuesList);
   document.getElementById('chk-show-pins').addEventListener('change', (e) => viewer.setPinsVisible(e.target.checked));
+  document.getElementById('btn-import-bcf').addEventListener('click', () => document.getElementById('bcf-import-input').click());
+  document.getElementById('bcf-import-input').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('bcfFile', file);
+    fd.append('importedBy', viewerName);
+    showToast(`Importando ${file.name}...`);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/issues/import/bcf`, { method: 'POST', body: fd });
+      if (res.ok) {
+        const data = await res.json();
+        await loadIssues();
+        showToast(data.message || 'BCF importado.');
+      } else {
+        showToast('Error al importar BCF.');
+      }
+    } catch { showToast('Error de red al importar BCF.'); }
+    e.target.value = '';
+  });
   document.getElementById('btn-export-bcf').addEventListener('click', () => {
     const status = document.getElementById('issue-filter-status').value;
     window.location.href = `/api/projects/${encodeURIComponent(projectId)}/issues/export/bcf?status=${encodeURIComponent(status)}`;

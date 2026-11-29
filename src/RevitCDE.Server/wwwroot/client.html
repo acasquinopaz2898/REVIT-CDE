@@ -30,7 +30,12 @@
         <div class="login-subtitle" id="login-project-subtitle">Revisión Interactiva de Avance 3D</div>
       </div>
 
-      <div class="field-group">
+      <div class="field-group" id="username-field-group" style="display:none;">
+        <label class="field-label" for="client-username-input">Usuario asignado</label>
+        <input id="client-username-input" class="input-ctrl" type="text" placeholder="Ej. alejandro" autocomplete="username" />
+      </div>
+
+      <div class="field-group" id="viewer-name-field-group">
         <label class="field-label" for="viewer-name-input">Tu nombre (para incidencias y mediciones)</label>
         <input id="viewer-name-input" class="input-ctrl" type="text" placeholder="Ej. Arq. / Gerencia Cliente" value="Cliente" />
       </div>
@@ -194,6 +199,14 @@
                 <option value="Draft">Borrador</option>
               </select>
               <button class="btn btn-dark btn-sm" id="btn-export-bcf" title="Exportar todas las incidencias en estándar BCF 2.1">BCF 2.1</button>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <input type="file" id="bcf-import-input" accept=".bcf,.bcfzip" style="display:none;" />
+              <button class="btn btn-sm" id="btn-import-bcf" style="flex:1;" title="Importar incidencias desde un archivo .bcf o .bcfzip">Importar BCF</button>
+            </div>
+            <div class="toggle-row">
+              <span style="font-size:11.5px;">Solo mis incidencias</span>
+              <input type="checkbox" id="chk-only-my-issues" />
             </div>
             <div class="toggle-row">
               <span style="font-size:11.5px;">Mostrar Pines 3D en modelo</span>

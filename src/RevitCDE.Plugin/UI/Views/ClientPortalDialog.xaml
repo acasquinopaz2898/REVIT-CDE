@@ -142,35 +142,117 @@
                 </ScrollViewer>
             </TabItem>
 
-            <!-- TAB 2: INCIDENCIAS ACC Y EXPORTACIÓN BCF 2.1 -->
-            <TabItem Header="📌 Incidencias ACC y Exportación BCF 2.1">
-                <Grid Margin="12">
+            <!-- TAB 2: INCIDENCIAS ACC, BCF E IA ANTIGRAVITY -->
+            <TabItem Header="📌 Incidencias ACC, BCF e IA">
+                <Grid Margin="10">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
-                        <Button Content="🔄 Actualizar Incidencias" Click="BtnRefreshIssues_Click" Style="{StaticResource BtnSecondary}" Margin="0,0,8,0"/>
-                        <Button Content="🎯 Enfocar Elemento en Revit" Click="BtnFocusInRevit_Click" Style="{StaticResource BtnPrimary}" Margin="0,0,8,0"
-                                ToolTip="Selecciona y enfoca en Autodesk Revit el elemento asociado a la incidencia seleccionada"/>
-                        <Button Content="⬇ Exportar Todas como BCF 2.1 (.bcf)" Click="BtnExportBcf_Click" Style="{StaticResource BtnAccent}"/>
-                    </StackPanel>
+                    <WrapPanel Grid.Row="0" Margin="0,0,0,10">
+                        <Button Content="🔄 Actualizar" Click="BtnRefreshIssues_Click" Style="{StaticResource BtnSecondary}" Margin="0,0,6,4"/>
+                        <Button Content="📥 Importar BCF" Click="BtnImportBcf_Click" Style="{StaticResource BtnSecondary}" Margin="0,0,6,4"
+                                ToolTip="Importa incidencias, vistas y capturas desde un archivo .bcf o .bcfzip"/>
+                        <Button Content="⬇ Exportar BCF 2.1" Click="BtnExportBcf_Click" Style="{StaticResource BtnSecondary}" Margin="0,0,6,4"/>
+                        <Button Content="🎥 Abrir Vista 3D en Revit" Click="BtnOpenIssueViewInRevit_Click" Style="{StaticResource BtnPrimary}" Margin="0,0,6,4"
+                                ToolTip="Crea/abre la vista 3D exacta del BCF en Revit con Section Box y selecciona el elemento"/>
+                        <Button Content="🤖 Subsanar con Antigravity (IA)" Click="BtnRemediateWithAi_Click" Style="{StaticResource BtnAccent}" Margin="0,0,10,4"
+                                ToolTip="Envía la incidencia a Antigravity con protocolo obligatorio de 2 pasadas (primero diagnóstico, luego ejecución tras tu OK)"/>
+                        <CheckBox x:Name="ChkOnlyMyIssues" Content="Solo mis incidencias" Foreground="#CBD5E1" VerticalAlignment="Center" Checked="ChkOnlyMyIssues_Changed" Unchecked="ChkOnlyMyIssues_Changed"/>
+                    </WrapPanel>
 
-                    <ListView Grid.Row="1" x:Name="LstIssues" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155">
-                        <ListView.View>
-                            <GridView>
-                                <GridViewColumn Header="#" Width="42" DisplayMemberBinding="{Binding Number}"/>
-                                <GridViewColumn Header="Título" Width="210" DisplayMemberBinding="{Binding Title}"/>
-                                <GridViewColumn Header="Estado" Width="90" DisplayMemberBinding="{Binding Status}"/>
-                                <GridViewColumn Header="Prioridad" Width="75" DisplayMemberBinding="{Binding Priority}"/>
-                                <GridViewColumn Header="Tipo" Width="125" DisplayMemberBinding="{Binding Type}"/>
-                                <GridViewColumn Header="Ubicación / Nivel" Width="115" DisplayMemberBinding="{Binding Location}"/>
-                                <GridViewColumn Header="Asignado" Width="105" DisplayMemberBinding="{Binding AssignedTo}"/>
-                                <GridViewColumn Header="Revit ID" Width="75" DisplayMemberBinding="{Binding LinkedElementId}"/>
-                            </GridView>
-                        </ListView.View>
-                    </ListView>
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="300"/>
+                        </Grid.ColumnDefinitions>
+
+                        <ListView Grid.Column="0" x:Name="LstIssues" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" SelectionChanged="LstIssues_SelectionChanged">
+                            <ListView.View>
+                                <GridView>
+                                    <GridViewColumn Header="#" Width="38" DisplayMemberBinding="{Binding Number}"/>
+                                    <GridViewColumn Header="Título" Width="185" DisplayMemberBinding="{Binding Title}"/>
+                                    <GridViewColumn Header="Estado" Width="80" DisplayMemberBinding="{Binding Status}"/>
+                                    <GridViewColumn Header="Prioridad" Width="68" DisplayMemberBinding="{Binding Priority}"/>
+                                    <GridViewColumn Header="Asignado" Width="88" DisplayMemberBinding="{Binding AssignedTo}"/>
+                                    <GridViewColumn Header="Revit ID" Width="68" DisplayMemberBinding="{Binding LinkedElementId}"/>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+
+                        <!-- Panel Derecho: Captura + Observación + Comentario rápido -->
+                        <Border Grid.Column="2" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="10">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock x:Name="TxtIssueDetailTitle" Text="Selecciona una incidencia" FontWeight="Bold" FontSize="13" Foreground="#38BDF8" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                    <Border Background="#1E293B" CornerRadius="6" Height="130" Margin="0,0,0,8">
+                                        <Image x:Name="ImgIssueSnapshot" Stretch="Uniform"/>
+                                    </Border>
+                                    <TextBlock x:Name="TxtIssueDetailMeta" Text="" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                    <TextBlock x:Name="TxtIssueDetailDesc" Text="" FontSize="11.5" Foreground="#E2E8F0" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                                    <TextBlock Text="AGREGAR COMENTARIO" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="TxtQuickComment" Background="#1E293B" Foreground="White" BorderBrush="#475569" Padding="6,5" Margin="0,0,0,6"/>
+                                    <Button Content="💬 Publicar Comentario" Click="BtnAddQuickComment_Click" Style="{StaticResource BtnSecondary}"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 3: USUARIOS Y ACCESOS POR PROYECTO -->
+            <TabItem Header="👥 Usuarios y Accesos">
+                <Grid Margin="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="290"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Grid Grid.Column="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="Usuarios autorizados para entrar al modelo y gestionar sus incidencias:" Foreground="#CBD5E1" FontSize="11.5" Margin="0,0,0,8"/>
+                        <ListView Grid.Row="1" x:Name="LstUsers" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155">
+                            <ListView.View>
+                                <GridView>
+                                    <GridViewColumn Header="Usuario" Width="120" DisplayMemberBinding="{Binding Username}"/>
+                                    <GridViewColumn Header="Nombre" Width="180" DisplayMemberBinding="{Binding DisplayName}"/>
+                                    <GridViewColumn Header="Rol" Width="100" DisplayMemberBinding="{Binding Role}"/>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                    </Grid>
+
+                    <Border Grid.Column="2" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="12">
+                        <StackPanel>
+                            <TextBlock Text="CREAR / ACTUALIZAR USUARIO" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,10"/>
+
+                            <TextBlock Text="USUARIO (LOGIN)" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" Margin="0,0,0,3"/>
+                            <TextBox x:Name="TxtUserUsername" Background="#1E293B" Foreground="White" BorderBrush="#475569" Padding="7,5" Margin="0,0,0,8"/>
+
+                            <TextBlock Text="NOMBRE COMPLETO" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" Margin="0,0,0,3"/>
+                            <TextBox x:Name="TxtUserDisplayName" Background="#1E293B" Foreground="White" BorderBrush="#475569" Padding="7,5" Margin="0,0,0,8"/>
+
+                            <TextBlock Text="ROL" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" Margin="0,0,0,3"/>
+                            <ComboBox x:Name="CmbUserRole" SelectedIndex="0" Margin="0,0,0,8" Height="28">
+                                <ComboBoxItem Content="Auditor"/>
+                                <ComboBoxItem Content="Modelador"/>
+                                <ComboBoxItem Content="Cliente"/>
+                            </ComboBox>
+
+                            <TextBlock Text="CONTRASEÑA" FontSize="10" FontWeight="Bold" Foreground="#94A3B8" Margin="0,0,0,3"/>
+                            <PasswordBox x:Name="PwdUserPassword" Background="#1E293B" Foreground="White" BorderBrush="#475569" Padding="7,5" Margin="0,0,0,12"/>
+
+                            <Button Content="💾 Guardar Usuario" Click="BtnSaveUser_Click" Style="{StaticResource BtnPrimary}" Margin="0,0,0,8"/>
+                            <Button Content="🗑 Eliminar Seleccionado" Click="BtnDeleteUser_Click" Style="{StaticResource BtnSecondary}" Foreground="#F87171"/>
+                        </StackPanel>
+                    </Border>
                 </Grid>
             </TabItem>
         </TabControl>

@@ -13,6 +13,7 @@ namespace RevitCDE.Core.DTOs
         public string ProjectDescription { get; set; } = string.Empty;
         public bool Enabled { get; set; }
         public bool RequiresPassword { get; set; }
+        public bool RequiresUsername { get; set; }
         public string WelcomeTitle { get; set; } = string.Empty;
         public string Subtitle { get; set; } = string.Empty;
         public bool HasLogo { get; set; }
@@ -37,6 +38,7 @@ namespace RevitCDE.Core.DTOs
 
     public class ClientLoginRequest
     {
+        public string Username { get; set; } = string.Empty;
         public string Password { get; set; } = string.Empty;
         public string ViewerName { get; set; } = "Cliente";
     }
@@ -45,9 +47,35 @@ namespace RevitCDE.Core.DTOs
     {
         public bool Success { get; set; }
         public string Token { get; set; } = string.Empty;
+        public string Username { get; set; } = string.Empty;
         public string ViewerName { get; set; } = "Cliente";
+        public string Role { get; set; } = "Cliente";
         public string Message { get; set; } = string.Empty;
         public DateTime ExpiresAtUtc { get; set; }
+    }
+
+    public class ProjectUserDto
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Username { get; set; } = string.Empty;
+        public string DisplayName { get; set; } = string.Empty;
+        public string Role { get; set; } = "Cliente";
+        public DateTime CreatedAtUtc { get; set; }
+    }
+
+    public class CreateProjectUserRequest
+    {
+        public string Username { get; set; } = string.Empty;
+        public string DisplayName { get; set; } = string.Empty;
+        public string Role { get; set; } = "Cliente";
+        public string Password { get; set; } = string.Empty;
+    }
+
+    public class ImportBcfResultDto
+    {
+        public int ImportedCount { get; set; }
+        public string Message { get; set; } = string.Empty;
+        public List<CdeIssueDto> Issues { get; set; } = new List<CdeIssueDto>();
     }
 
     /// <summary>

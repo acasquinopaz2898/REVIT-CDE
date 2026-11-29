@@ -26,6 +26,7 @@ builder.Services.AddSingleton<ICdeRepository, JsonFileCdeRepository>();
 builder.Services.AddSingleton<IStorageService, LocalStorageService>();
 builder.Services.AddSingleton<ClientAuthService>();
 builder.Services.AddSingleton<BcfExportService>();
+builder.Services.AddSingleton<BcfImportService>();
 
 builder.Services.AddControllers(options =>
 {

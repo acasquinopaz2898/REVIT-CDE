@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Portal de Revisión BIM 3D — Modo Cliente</title>
-  <link rel="stylesheet" href="/client/client.css" />
+  <link rel="stylesheet" href="/client/client.css?v=20261129_auth2" />
   <script type="importmap">
   {
     "imports": {
@@ -30,12 +30,12 @@
         <div class="login-subtitle" id="login-project-subtitle">Revisión Interactiva de Avance 3D</div>
       </div>
 
-      <div class="field-group" id="username-field-group" style="display:none;">
+      <div class="field-group" id="username-field-group">
         <label class="field-label" for="client-username-input">Usuario asignado</label>
-        <input id="client-username-input" class="input-ctrl" type="text" placeholder="Ej. alejandro" autocomplete="username" />
+        <input id="client-username-input" class="input-ctrl" type="text" placeholder="Ej. acasquinopaz" autocomplete="username" />
       </div>
 
-      <div class="field-group" id="viewer-name-field-group">
+      <div class="field-group" id="viewer-name-field-group" style="display:none;">
         <label class="field-label" for="viewer-name-input">Tu nombre (para incidencias y mediciones)</label>
         <input id="viewer-name-input" class="input-ctrl" type="text" placeholder="Ej. Arq. / Gerencia Cliente" value="Cliente" />
       </div>
@@ -548,6 +548,6 @@
 
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="/client/tools-and-ui.js"></script>
+  <script type="module" src="/client/tools-and-ui.js?v=20261129_auth2"></script>
 </body>
 </html>

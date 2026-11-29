@@ -351,9 +351,20 @@ namespace RevitCDE.Server.Controllers
 
             if (users.Count > 0)
             {
-                // Autenticación individual por Usuario + Contraseña
-                string uname = (req.Username ?? string.Empty).Trim().ToLowerInvariant();
-                var user = users.FirstOrDefault(u => string.Equals(u.Username, uname, StringComparison.OrdinalIgnoreCase));
+                // Autenticación individual por Usuario + Contraseña (con fallback a ViewerName y coincidencia de credencial)
+                string rawUser = !string.IsNullOrWhiteSpace(req.Username) ? req.Username : req.ViewerName;
+                string uname = (rawUser ?? string.Empty).Trim().ToLowerInvariant();
+
+                var user = users.FirstOrDefault(u =>
+                    string.Equals(u.Username, uname, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(u.DisplayName, uname, StringComparison.OrdinalIgnoreCase));
+
+                // Fallback de conveniencia: si solo hay un usuario o el usuario escribió su nombre/apodo
+                if (user == null)
+                {
+                    user = users.FirstOrDefault(u => _authService.VerifyPassword(req.Password ?? string.Empty, u.PasswordHash, u.PasswordSalt));
+                }
+
                 if (user == null || !_authService.VerifyPassword(req.Password ?? string.Empty, user.PasswordHash, user.PasswordSalt))
                 {
                     return Unauthorized(new ClientLoginResponse

@@ -232,7 +232,8 @@ function showLoginError(msg) {
 
 async function handleLoginSubmit() {
   const usernameVal = (document.getElementById('client-username-input')?.value || '').trim();
-  const nameVal = document.getElementById('viewer-name-input').value.trim() || usernameVal || 'Cliente';
+  const nameInputVal = (document.getElementById('viewer-name-input')?.value || '').trim();
+  const effectiveUser = usernameVal || (nameInputVal !== 'Cliente' ? nameInputVal : '') || 'Cliente';
   const pwdVal = document.getElementById('client-password-input').value;
   document.getElementById('login-error').style.display = 'none';
 
@@ -240,7 +241,7 @@ async function handleLoginSubmit() {
     const res = await fetch(`/api/client/projects/${encodeURIComponent(projectId)}/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: usernameVal, password: pwdVal, viewerName: nameVal })
+      body: JSON.stringify({ username: effectiveUser, password: pwdVal, viewerName: effectiveUser })
     });
     const data = await res.json();
     if (!res.ok || !data.success) {

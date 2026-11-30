@@ -1457,23 +1457,29 @@ document.querySelectorAll('#seg-role-filter .seg-btn').forEach((btn) => {
 });
 
 // User Profile Menu & Logout
+const userProfileWidget = document.getElementById('user-profile-widget');
 const userMenuTrigger = document.getElementById('user-menu-trigger');
 const userDropdownMenu = document.getElementById('user-dropdown-menu');
-if (userMenuTrigger && userDropdownMenu) {
-  userMenuTrigger.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const isShown = userDropdownMenu.style.display === 'flex';
-    userDropdownMenu.style.display = isShown ? 'none' : 'flex';
-  });
+
+function toggleUserMenu(e) {
+  if (e) e.stopPropagation();
+  if (!userDropdownMenu) return;
+  const isShown = userDropdownMenu.style.display === 'flex' || window.getComputedStyle(userDropdownMenu).display === 'flex';
+  userDropdownMenu.style.display = isShown ? 'none' : 'flex';
+}
+
+if (userProfileWidget && userDropdownMenu) {
+  userProfileWidget.style.cursor = 'pointer';
+  userProfileWidget.addEventListener('click', toggleUserMenu);
 
   document.addEventListener('click', (e) => {
-    if (!userDropdownMenu.contains(e.target) && e.target !== userMenuTrigger) {
+    if (!userDropdownMenu.contains(e.target) && !userProfileWidget.contains(e.target)) {
       userDropdownMenu.style.display = 'none';
     }
   });
 }
 
-document.getElementById('btn-user-logout')?.addEventListener('click', () => {
+function performLogout() {
   sessionStorage.removeItem(`cde_client_token_${projectId}`);
   sessionStorage.removeItem(`cde_client_name_${projectId}`);
   sessionStorage.removeItem(`cde_client_role_${projectId}`);
@@ -1481,7 +1487,10 @@ document.getElementById('btn-user-logout')?.addEventListener('click', () => {
   if (userDropdownMenu) userDropdownMenu.style.display = 'none';
   document.getElementById('login-gate').classList.remove('hidden');
   showToast('Has cerrado sesión correctamente.');
-});
+}
+
+document.getElementById('btn-user-logout')?.addEventListener('click', performLogout);
+document.getElementById('btn-topbar-logout')?.addEventListener('click', performLogout);
 
 // User Management Modal (Solo Administrador Principal)
 document.getElementById('btn-open-user-mgr')?.addEventListener('click', () => {

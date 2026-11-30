@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Portal de Revisión BIM 3D — Modo Cliente</title>
-  <link rel="stylesheet" href="/client/client.css?v=20261129_ui4" />
+  <link rel="stylesheet" href="/client/client.css?v=20261129_v5" />
   <script type="importmap">
   {
     "imports": {
@@ -105,6 +105,10 @@
         </button>
         <button class="top-chip-btn" id="btn-fullscreen" title="Pantalla completa" style="padding:7px 9px;">
           <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+        </button>
+        <button class="top-chip-btn" id="btn-topbar-logout" title="Cerrar sesión" style="color:var(--danger, #ef4444); border-color:rgba(239, 68, 68, 0.25);">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <span>Salir</span>
         </button>
       </div>
 
@@ -645,6 +649,6 @@
 
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="/client/tools-and-ui.js?v=20261129_ui4"></script>
+  <script type="module" src="/client/tools-and-ui.js?v=20261129_v5"></script>
 </body>
 </html>

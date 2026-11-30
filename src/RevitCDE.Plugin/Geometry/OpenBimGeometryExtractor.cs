@@ -124,6 +124,7 @@ namespace RevitCDE.Plugin.Geometry
             // 2. Contenedores de mallas indexados por (Nivel + CatGroup + Material)
             var meshContainers = new Dictionary<string, CategoryMeshData>(StringComparer.OrdinalIgnoreCase);
             var elementsMeta = new List<ElementMeta>();
+            var faceSnapshots = new List<FunctionalMeshCore.RawFaceSnapshot>();
 
             var options = new Options
             {
@@ -212,12 +213,33 @@ namespace RevitCDE.Plugin.Geometry
 
                 int trianglesAdded = ExtractGeometryElement(
                     doc, geomElem, elem, defaultElemMatId, catGroup,
-                    lvlName, lvlElevMeters, elemIdx, meshContainers, matCache, Transform.Identity);
+                    lvlName, lvlElevMeters, elemIdx, meshContainers, matCache, Transform.Identity, faceSnapshots);
 
                 if (trianglesAdded > 0)
                 {
                     elementsMeta.Add(elemMeta);
                 }
+            }
+
+            // 3. Núcleo Funcional Paralelo (PLINQ): transformar vértices y calcular normales fuera de Revit API
+            var computedFaces = FunctionalMeshCore.ProcessFacesInParallel(faceSnapshots, FeetToMeters);
+            for (int i = 0; i < computedFaces.Length; i++)
+            {
+                var cf = computedFaces[i];
+                var targetMesh = meshContainers[cf.BatchKey];
+                int startTri = targetMesh.Indices.Count / 3;
+                uint baseVertIdx = (uint)(targetMesh.Positions.Count / 3);
+
+                targetMesh.Positions.AddRange(cf.Positions);
+                targetMesh.Normals.AddRange(cf.Normals);
+
+                uint[] localIdx = cf.LocalIndices;
+                for (int k = 0; k < localIdx.Length; k++)
+                {
+                    targetMesh.Indices.Add(baseVertIdx + localIdx[k]);
+                }
+
+                targetMesh.AppendElemRange(startTri, cf.TriangleCount, cf.ElemIdx);
             }
 
             var activeMeshes = meshContainers.Values.Where(m => m.Positions.Count > 0).ToList();
@@ -408,7 +430,7 @@ namespace RevitCDE.Plugin.Geometry
             return ElementId.InvalidElementId;
         }
 
-        private static CategoryMeshData GetOrCreateBatchMesh(
+        private static string GetOrCreateBatchKey(
             Document doc,
             ElementId matId,
             string catGroup,
@@ -432,9 +454,9 @@ namespace RevitCDE.Plugin.Geometry
             string structuralBucket = (catGroup == "Ceilings" || catGroup == "Roofs") ? catGroup : "Body";
             string key = $"{levelName}__{structuralBucket}__{matKey}";
 
-            if (meshContainers.TryGetValue(key, out var existing))
+            if (meshContainers.ContainsKey(key))
             {
-                return existing;
+                return key;
             }
 
             var newMesh = new CategoryMeshData
@@ -544,7 +566,7 @@ namespace RevitCDE.Plugin.Geometry
             }
 
             meshContainers[key] = newMesh;
-            return newMesh;
+            return key;
         }
 
         private static string ClassifyCategory(Category category)
@@ -639,7 +661,8 @@ namespace RevitCDE.Plugin.Geometry
             int elemIdx,
             Dictionary<string, CategoryMeshData> meshContainers,
             Dictionary<long, Material> matCache,
-            Transform currentTransform)
+            Transform currentTransform,
+            List<FunctionalMeshCore.RawFaceSnapshot> faceSnapshots)
         {
             if (geomElem == null) return 0;
             int totalTris = 0;
@@ -648,7 +671,7 @@ namespace RevitCDE.Plugin.Geometry
             {
                 if (geomObj is Solid solid && solid.Faces.Size > 0 && solid.Volume > 1e-4)
                 {
-                    totalTris += ExtractSolid(doc, solid, elem, defaultElemMatId, catGroup, levelName, levelElevMeters, elemIdx, meshContainers, matCache, currentTransform);
+                    totalTris += ExtractSolid(doc, solid, elem, defaultElemMatId, catGroup, levelName, levelElevMeters, elemIdx, meshContainers, matCache, currentTransform, faceSnapshots);
                 }
                 else if (geomObj is GeometryInstance instance)
                 {
@@ -660,7 +683,7 @@ namespace RevitCDE.Plugin.Geometry
                         GeometryElement instanceGeom = instance.GetInstanceGeometry();
                         if (instanceGeom != null && ContainsSolids(instanceGeom))
                         {
-                            totalTris += ExtractGeometryElement(doc, instanceGeom, elem, defaultElemMatId, catGroup, levelName, levelElevMeters, elemIdx, meshContainers, matCache, currentTransform);
+                            totalTris += ExtractGeometryElement(doc, instanceGeom, elem, defaultElemMatId, catGroup, levelName, levelElevMeters, elemIdx, meshContainers, matCache, currentTransform, faceSnapshots);
                             extractedAny = true;
                         }
                     }
@@ -673,7 +696,7 @@ namespace RevitCDE.Plugin.Geometry
                             GeometryElement symbolGeom = instance.GetSymbolGeometry();
                             if (symbolGeom != null)
                             {
-                                totalTris += ExtractGeometryElement(doc, symbolGeom, elem, defaultElemMatId, catGroup, levelName, levelElevMeters, elemIdx, meshContainers, matCache, instanceTransform);
+                                totalTris += ExtractGeometryElement(doc, symbolGeom, elem, defaultElemMatId, catGroup, levelName, levelElevMeters, elemIdx, meshContainers, matCache, instanceTransform, faceSnapshots);
                             }
                         }
                         catch { }
@@ -706,7 +729,8 @@ namespace RevitCDE.Plugin.Geometry
             int elemIdx,
             Dictionary<string, CategoryMeshData> meshContainers,
             Dictionary<long, Material> matCache,
-            Transform transform)
+            Transform transform,
+            List<FunctionalMeshCore.RawFaceSnapshot> faceSnapshots)
         {
             int addedTris = 0;
 
@@ -718,7 +742,7 @@ namespace RevitCDE.Plugin.Geometry
                     faceMatId = defaultElemMatId;
                 }
 
-                CategoryMeshData targetMesh = GetOrCreateBatchMesh(doc, faceMatId, catGroup, levelName, levelElevMeters, meshContainers, matCache);
+                string batchKey = GetOrCreateBatchKey(doc, faceMatId, catGroup, levelName, levelElevMeters, meshContainers, matCache);
 
                 // Nivel de detalle 0.25: rápido y ligero sin perder suavidad en curvas
                 Mesh revitMesh = null;
@@ -731,113 +755,43 @@ namespace RevitCDE.Plugin.Geometry
                 int tCount = revitMesh.NumTriangles;
                 bool isPlanar = face is PlanarFace;
 
-                // Transformar vértices de la cara una sola vez (O(V) en lugar de O(3*T))
-                var wVerts = new XYZ[vCount];
+                // Imperative Shell mínimo: capturar vértices transformados e índices en tipos de valor puros
+                var worldVerts = new FunctionalMeshCore.Vec3[vCount];
                 for (int i = 0; i < vCount; i++)
                 {
-                    wVerts[i] = transform.OfPoint(revitMesh.Vertices[i]);
+                    XYZ pt = transform.OfPoint(revitMesh.Vertices[i]);
+                    worldVerts[i] = new FunctionalMeshCore.Vec3(pt.X, pt.Y, pt.Z);
                 }
 
-                XYZ planarNorm = null;
+                var indices = new uint[tCount * 3];
+                for (int t = 0; t < tCount; t++)
+                {
+                    MeshTriangle tri = revitMesh.get_Triangle(t);
+                    int b = t * 3;
+                    indices[b]     = tri.get_Index(0);
+                    indices[b + 1] = tri.get_Index(1);
+                    indices[b + 2] = tri.get_Index(2);
+                }
+
+                FunctionalMeshCore.Vec3? planarNorm = null;
                 if (isPlanar)
                 {
                     try
                     {
                         var pf = (PlanarFace)face;
                         var n = transform.OfVector(pf.FaceNormal);
-                        if (n.GetLength() > 1e-6) planarNorm = n.Normalize();
+                        if (n.GetLength() > 1e-6)
+                        {
+                            var unit = n.Normalize();
+                            planarNorm = new FunctionalMeshCore.Vec3(unit.X, unit.Y, unit.Z);
+                        }
                     }
                     catch { }
                 }
 
-                // Normales suaves en caras curvas mediante promedio ponderado en C# puro (1000x más rápido que face.Project)
-                double[] snX = null, snY = null, snZ = null;
-                if (!isPlanar)
-                {
-                    snX = new double[vCount];
-                    snY = new double[vCount];
-                    snZ = new double[vCount];
-
-                    for (int t = 0; t < tCount; t++)
-                    {
-                        MeshTriangle tri = revitMesh.get_Triangle(t);
-                        int i0 = (int)tri.get_Index(0);
-                        int i1 = (int)tri.get_Index(1);
-                        int i2 = (int)tri.get_Index(2);
-                        XYZ e1 = wVerts[i1] - wVerts[i0];
-                        XYZ e2 = wVerts[i2] - wVerts[i0];
-                        XYZ c = e1.CrossProduct(e2); // Ponderado por área del triángulo
-                        snX[i0] += c.X; snY[i0] += c.Y; snZ[i0] += c.Z;
-                        snX[i1] += c.X; snY[i1] += c.Y; snZ[i1] += c.Z;
-                        snX[i2] += c.X; snY[i2] += c.Y; snZ[i2] += c.Z;
-                    }
-                }
-
-                int startTri = targetMesh.Indices.Count / 3;
-                int faceTris = 0;
-
-                if (!isPlanar)
-                {
-                    // Vértices compartidos por índice (reduce tamaño del GLB a casi la mitad)
-                    uint baseVertIdx = (uint)(targetMesh.Positions.Count / 3);
-                    for (int i = 0; i < vCount; i++)
-                    {
-                        double nx = snX[i], ny = snY[i], nz = snZ[i];
-                        double len = Math.Sqrt(nx * nx + ny * ny + nz * nz);
-                        if (len > 1e-9) { nx /= len; ny /= len; nz /= len; }
-                        else { nx = 0; ny = 0; nz = 1; }
-                        AddVertexRaw(targetMesh, wVerts[i], nx, ny, nz);
-                    }
-
-                    for (int t = 0; t < tCount; t++)
-                    {
-                        MeshTriangle tri = revitMesh.get_Triangle(t);
-                        targetMesh.Indices.Add(baseVertIdx + tri.get_Index(0));
-                        targetMesh.Indices.Add(baseVertIdx + tri.get_Index(1));
-                        targetMesh.Indices.Add(baseVertIdx + tri.get_Index(2));
-                        faceTris++;
-                    }
-                }
-                else
-                {
-                    // Cara plana: una única normal exacta compartida por todos los vértices de la cara
-                    XYZ useNorm = planarNorm;
-                    if (useNorm == null)
-                    {
-                        MeshTriangle tri0 = revitMesh.get_Triangle(0);
-                        XYZ c = (wVerts[(int)tri0.get_Index(1)] - wVerts[(int)tri0.get_Index(0)])
-                            .CrossProduct(wVerts[(int)tri0.get_Index(2)] - wVerts[(int)tri0.get_Index(0)]);
-                        useNorm = c.GetLength() > 1e-9 ? c.Normalize() : new XYZ(0, 0, 1);
-                    }
-                    else
-                    {
-                        MeshTriangle tri0 = revitMesh.get_Triangle(0);
-                        XYZ c = (wVerts[(int)tri0.get_Index(1)] - wVerts[(int)tri0.get_Index(0)])
-                            .CrossProduct(wVerts[(int)tri0.get_Index(2)] - wVerts[(int)tri0.get_Index(0)]);
-                        if (useNorm.DotProduct(c) < 0) useNorm = -useNorm;
-                    }
-
-                    uint baseVertIdx = (uint)(targetMesh.Positions.Count / 3);
-                    for (int i = 0; i < vCount; i++)
-                    {
-                        AddVertexRaw(targetMesh, wVerts[i], useNorm.X, useNorm.Y, useNorm.Z);
-                    }
-
-                    for (int t = 0; t < tCount; t++)
-                    {
-                        MeshTriangle tri = revitMesh.get_Triangle(t);
-                        targetMesh.Indices.Add(baseVertIdx + tri.get_Index(0));
-                        targetMesh.Indices.Add(baseVertIdx + tri.get_Index(1));
-                        targetMesh.Indices.Add(baseVertIdx + tri.get_Index(2));
-                        faceTris++;
-                    }
-                }
-
-                if (faceTris > 0)
-                {
-                    targetMesh.AppendElemRange(startTri, faceTris, elemIdx);
-                    addedTris += faceTris;
-                }
+                faceSnapshots.Add(new FunctionalMeshCore.RawFaceSnapshot(
+                    batchKey, elemIdx, worldVerts, indices, isPlanar, planarNorm));
+                addedTris += tCount;
             }
 
             return addedTris;

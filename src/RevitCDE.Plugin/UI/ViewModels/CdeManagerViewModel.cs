@@ -1130,7 +1130,12 @@ namespace RevitCDE.Plugin.UI.ViewModels
                 return;
             }
             var dlg = new RevitCDE.Plugin.UI.Views.ClientPortalDialog(_apiClient, SelectedProject, _uiApp, _dispatcher);
-            dlg.ShowDialog();
+            var helper = new System.Windows.Interop.WindowInteropHelper(dlg);
+            if (_uiApp?.MainWindowHandle != null && _uiApp.MainWindowHandle != IntPtr.Zero)
+            {
+                helper.Owner = _uiApp.MainWindowHandle;
+            }
+            dlg.Show();
         }
 
         public async Task OpenSelectedVersionDirectlyInRevitAsync()

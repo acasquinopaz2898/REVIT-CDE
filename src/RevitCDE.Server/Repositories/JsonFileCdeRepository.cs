@@ -166,12 +166,12 @@ namespace RevitCDE.Server.Repositories
             catch { }
         }
 
-        public async Task<List<Project>> GetAllProjectsAsync()
+        private async Task<T> WithReadLockAsync<T>(Func<T> query)
         {
             await _lock.WaitAsync();
             try
             {
-                return _projects.Select(p => CloneProject(p)).ToList();
+                return query();
             }
             finally
             {
@@ -179,83 +179,61 @@ namespace RevitCDE.Server.Repositories
             }
         }
 
-        public async Task<Project> GetProjectByIdAsync(string projectId)
+        private async Task<T> WithWriteLockAsync<T>(Func<T> mutate)
         {
             await _lock.WaitAsync();
             try
+            {
+                T result = mutate();
+                SaveToFile();
+                return result;
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public Task<List<Project>> GetAllProjectsAsync() =>
+            WithReadLockAsync(() => _projects.Select(CloneProject).ToList());
+
+        public Task<Project> GetProjectByIdAsync(string projectId) =>
+            WithReadLockAsync(() =>
             {
                 var p = _projects.FirstOrDefault(x => x.Id == projectId);
                 return p != null ? CloneProject(p) : null!;
-            }
-            finally
-            {
-                _lock.Release();
-            }
-        }
+            });
 
-        public async Task<Project> CreateProjectAsync(Project project)
-        {
-            await _lock.WaitAsync();
-            try
+        public Task<Project> CreateProjectAsync(Project project) =>
+            WithWriteLockAsync(() =>
             {
                 if (string.IsNullOrEmpty(project.Id))
-                {
                     project.Id = Guid.NewGuid().ToString("N");
-                }
+
                 project.CreatedAtUtc = DateTime.UtcNow;
                 _projects.Add(project);
-                SaveToFile();
                 return CloneProject(project);
-            }
-            finally
+            });
+
+        public Task<Project> UpdateProjectAsync(string projectId, string newName, string? newDescription = null, string? newCode = null) =>
+            WithWriteLockAsync(() =>
             {
-                _lock.Release();
-            }
-        }
+                var p = _projects.FirstOrDefault(x => x.Id == projectId)
+                    ?? throw new InvalidOperationException($"El proyecto {projectId} no existe.");
 
-        public async Task<Project> UpdateProjectAsync(string projectId, string newName, string? newDescription = null, string? newCode = null)
-        {
-            await _lock.WaitAsync();
-            try
-            {
-                var p = _projects.FirstOrDefault(x => x.Id == projectId);
-                if (p == null) throw new InvalidOperationException($"El proyecto {projectId} no existe.");
+                if (!string.IsNullOrWhiteSpace(newName)) p.Name = newName.Trim();
+                if (newDescription != null) p.Description = newDescription.Trim();
+                if (!string.IsNullOrWhiteSpace(newCode)) p.Code = newCode.Trim();
 
-                if (!string.IsNullOrWhiteSpace(newName))
-                {
-                    p.Name = newName.Trim();
-                }
-                if (newDescription != null)
-                {
-                    p.Description = newDescription.Trim();
-                }
-                if (!string.IsNullOrWhiteSpace(newCode))
-                {
-                    p.Code = newCode.Trim();
-                }
-
-                SaveToFile();
                 return CloneProject(p);
-            }
-            finally
-            {
-                _lock.Release();
-            }
-        }
+            });
 
-        public async Task<List<ModelFile>> GetModelsByProjectIdAsync(string projectId)
-        {
-            await _lock.WaitAsync();
-            try
-            {
-                var p = _projects.FirstOrDefault(x => x.Id == projectId);
-                return p != null ? p.Models.Select(m => CloneModel(m)).ToList() : new List<ModelFile>();
-            }
-            finally
-            {
-                _lock.Release();
-            }
-        }
+        public Task<List<ModelFile>> GetModelsByProjectIdAsync(string projectId) =>
+            WithReadLockAsync(() =>
+                _projects
+                    .FirstOrDefault(x => x.Id == projectId)?
+                    .Models.Select(CloneModel).ToList()
+                ?? new List<ModelFile>());
 
         public async Task<ModelFile> GetModelByIdAsync(string modelId)
         {

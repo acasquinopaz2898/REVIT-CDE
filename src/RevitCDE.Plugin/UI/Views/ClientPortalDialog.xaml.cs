@@ -389,12 +389,24 @@ namespace RevitCDE.Plugin.UI.Views
             try
             {
                 TxtStatus.Text = $"Sincronizando Section Box de Incidencia #{selected.Number}...";
-                if (_dispatcher != null) await _dispatcher.RunAsync(navAction, timeoutMs: 30000);
-                else navAction(_uiApp);
+                if (_dispatcher != null)
+                {
+                    bool ok = await _dispatcher.RunAsync(navAction, timeoutMs: 15000);
+                    if (!ok)
+                    {
+                        // Fallback de ejecución directa en el contexto UI activo
+                        try { navAction(_uiApp); } catch { }
+                    }
+                }
+                else
+                {
+                    navAction(_uiApp);
+                }
                 TxtStatus.Text = string.IsNullOrWhiteSpace(resultMsg) ? $"Section Box aplicado para Incidencia #{selected.Number}." : resultMsg;
             }
             catch (Exception ex)
             {
+                TxtStatus.Text = $"Error al sincronizar: {ex.Message}";
                 MessageBox.Show("No se pudo sincronizar el Section Box en Revit:\n\n" + ex.Message, "Aviso", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }

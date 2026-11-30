@@ -1426,6 +1426,7 @@ input[type="checkbox"] {
 
 /* User Profile Widget en Topbar */
 .user-profile-widget {
+  pointer-events: auto;
   position: relative;
   display: flex;
   align-items: center;
@@ -1437,6 +1438,7 @@ input[type="checkbox"] {
   box-shadow: var(--shadow-soft);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
+  cursor: pointer;
 }
 
 .user-avatar-badge {
@@ -1514,6 +1516,7 @@ input[type="checkbox"] {
 }
 
 .user-dropdown-menu {
+  pointer-events: auto;
   position: absolute;
   top: calc(100% + 8px);
   right: 0;

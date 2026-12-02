@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BimClientViewerEngine } from './viewer-engine.js?v=20261202_v8';
+import { BimClientViewerEngine } from './viewer-engine.js?v=20261202_v9';
 
 // ================= STATE =================
 const params = new URLSearchParams(window.location.search);

@@ -1196,8 +1196,8 @@ export class BimClientViewerEngine {
       const baseOrder = 10 + pIdx * 4;
 
       const backMat = new THREE.MeshBasicMaterial({
-        colorWrite: false, depthWrite: false, side: THREE.BackSide,
-        clippingPlanes: planes, stencilWrite: true,
+        colorWrite: false, depthWrite: false, depthTest: false, side: THREE.BackSide,
+        clippingPlanes: [plane], stencilWrite: true,
         stencilFunc: THREE.AlwaysStencilFunc,
         stencilFail: THREE.IncrementWrapStencilOp,
         stencilZFail: THREE.IncrementWrapStencilOp,
@@ -1205,8 +1205,8 @@ export class BimClientViewerEngine {
       });
 
       const frontMat = new THREE.MeshBasicMaterial({
-        colorWrite: false, depthWrite: false, side: THREE.FrontSide,
-        clippingPlanes: planes, stencilWrite: true,
+        colorWrite: false, depthWrite: false, depthTest: false, side: THREE.FrontSide,
+        clippingPlanes: [plane], stencilWrite: true,
         stencilFunc: THREE.AlwaysStencilFunc,
         stencilFail: THREE.DecrementWrapStencilOp,
         stencilZFail: THREE.DecrementWrapStencilOp,
@@ -1241,6 +1241,11 @@ export class BimClientViewerEngine {
         color: 0xffffff,
         side: THREE.DoubleSide,
         clippingPlanes: otherPlanes,
+        depthTest: true,
+        depthWrite: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
         stencilWrite: true,
         stencilRef: 0,
         stencilFunc: THREE.NotEqualStencilFunc,
@@ -1255,6 +1260,27 @@ export class BimClientViewerEngine {
       capMesh.renderOrder = baseOrder + 2;
       this.stencilGroup.add(capMesh);
       this.capMeshes.push(capMesh);
+
+      // Limpieza garantizada del stencil buffer para evitar fugas entre los 6 planos del Section Box
+      if (otherPlanes.length > 0) {
+        const clearMat = new THREE.MeshBasicMaterial({
+          colorWrite: false,
+          depthWrite: false,
+          depthTest: false,
+          side: THREE.DoubleSide,
+          stencilWrite: true,
+          stencilRef: 0,
+          stencilFunc: THREE.AlwaysStencilFunc,
+          stencilFail: THREE.ReplaceStencilOp,
+          stencilZFail: THREE.ReplaceStencilOp,
+          stencilZPass: THREE.ReplaceStencilOp
+        });
+        const clearMesh = new THREE.Mesh(capGeo, clearMat);
+        clearMesh.userData.boundPlane = plane;
+        clearMesh.renderOrder = baseOrder + 3;
+        this.stencilGroup.add(clearMesh);
+        this.capMeshes.push(clearMesh);
+      }
     });
 
     this._updateCapMeshTransforms();

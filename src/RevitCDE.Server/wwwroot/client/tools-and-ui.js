@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BimClientViewerEngine } from './viewer-engine.js';
+import { BimClientViewerEngine } from './viewer-engine.js?v=20261202_v8';
 
 // ================= STATE =================
 const params = new URLSearchParams(window.location.search);
@@ -1274,11 +1274,15 @@ function bindUiControls() {
   });
   document.getElementById('btn-crop-issue-sbox')?.addEventListener('click', () => {
     const iss = issues.find((x) => x.id === editingIssueId);
-    if (!iss || !iss.pinPosition) {
+    if (!iss) return;
+    const hasPin = Array.isArray(iss.pinPosition) && iss.pinPosition.length >= 3 &&
+      (Math.abs(iss.pinPosition[0]) + Math.abs(iss.pinPosition[1]) + Math.abs(iss.pinPosition[2]) > 1e-4);
+    const focusPt = hasPin ? iss.pinPosition : iss.viewpoint?.target;
+    if (!Array.isArray(focusPt) || focusPt.length < 3) {
       showToast('Esta incidencia no tiene posición 3D para recortar.');
       return;
     }
-    if (viewer.fitSectionBoxAroundPoint(iss.pinPosition, 3.5)) {
+    if (viewer.fitSectionBoxAroundPoint(focusPt, 3.5)) {
       updateCutSubbars();
       showToast(`Section Box ajustado en Incidencia #${iss.number}.`);
     }

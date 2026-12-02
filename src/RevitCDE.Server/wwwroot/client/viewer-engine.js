@@ -1947,9 +1947,8 @@ export class BimClientViewerEngine {
       minV.max(this.modelBounds.min.clone().addScalar(-0.5));
       maxV.min(this.modelBounds.max.clone().addScalar(0.5));
     }
-    this.sectionBoxBounds.set(minV, maxV);
+    this.setSectionBoxBounds(minV, maxV);
     this.setClipMode('box');
-    this._syncSectionBoxPlanesAndVisuals();
     if (this.cb.onSectionBoxChanged) this.cb.onSectionBoxChanged(this.sectionBoxBounds);
     this.fitCameraToBox(this.sectionBoxBounds, true);
     return true;

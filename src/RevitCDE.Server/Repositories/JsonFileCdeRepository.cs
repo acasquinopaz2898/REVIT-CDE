@@ -642,8 +642,12 @@ namespace RevitCDE.Server.Repositories
                 if (!string.IsNullOrWhiteSpace(updated.Discipline)) existing.Discipline = updated.Discipline;
                 if (updated.Location != null) existing.Location = updated.Location;
                 if (updated.RootCause != null) existing.RootCause = updated.RootCause;
-                existing.DueDateUtc = updated.DueDateUtc;
+                if (!string.IsNullOrWhiteSpace(updated.Title) || updated.DueDateUtc.HasValue)
+                    existing.DueDateUtc = updated.DueDateUtc;
                 if (updated.Labels != null) existing.Labels = updated.Labels;
+                if (updated.Viewpoint != null) existing.Viewpoint = updated.Viewpoint;
+                if (!string.IsNullOrWhiteSpace(updated.SnapshotStoragePath))
+                    existing.SnapshotStoragePath = updated.SnapshotStoragePath;
                 existing.UpdatedAtUtc = DateTime.UtcNow;
 
                 SaveToFile();

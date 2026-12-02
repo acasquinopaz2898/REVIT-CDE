@@ -672,6 +672,22 @@ namespace RevitCDE.Server.Controllers
             string issueId,
             [FromBody] UpdateIssueRequest req)
         {
+            string snapshotRelPath = string.Empty;
+            if (!string.IsNullOrWhiteSpace(req.SnapshotBase64))
+            {
+                try
+                {
+                    string b64 = req.SnapshotBase64;
+                    int commaIdx = b64.IndexOf(',');
+                    if (commaIdx >= 0) b64 = b64.Substring(commaIdx + 1);
+                    byte[] pngBytes = Convert.FromBase64String(b64);
+                    snapshotRelPath = $"projects/{projectId}/issues/{issueId}.png";
+                    using var ms = new MemoryStream(pngBytes);
+                    await _storageService.SaveFileAsync(snapshotRelPath, ms);
+                }
+                catch { }
+            }
+
             var patch = new CdeIssue
             {
                 Title = req.Title ?? string.Empty,
@@ -684,7 +700,9 @@ namespace RevitCDE.Server.Controllers
                 Location = req.Location,
                 RootCause = req.RootCause,
                 DueDateUtc = req.DueDateUtc,
-                Labels = req.Labels
+                Labels = req.Labels,
+                Viewpoint = req.Viewpoint,
+                SnapshotStoragePath = snapshotRelPath
             };
 
             var updated = await _repository.UpdateIssueAsync(projectId, issueId, patch);

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Portal de Revisión BIM 3D — Modo Cliente</title>
-  <link rel="stylesheet" href="/client/client.css?v=20261129_v6" />
+  <link rel="stylesheet" href="/client/client.css?v=20261202_v7" />
   <script type="importmap">
   {
     "imports": {
@@ -470,7 +470,16 @@
       </div>
 
       <div class="panel-body" id="issue-drawer-body">
-        <img id="issue-snapshot-img" class="issue-snapshot-preview" alt="Captura de vista" />
+        <div id="issue-snapshot-wrap" style="position:relative;">
+          <img id="issue-snapshot-img" class="issue-snapshot-preview" alt="Captura de vista" />
+          <div id="issue-snapshot-empty" style="display:none; padding:22px 14px; text-align:center; font-size:11.5px; color:var(--text-muted); background:var(--surface-subtle); border:1px dashed var(--border-strong); border-radius:12px;">
+            Sin captura disponible para esta incidencia.<br/>Ajusta la vista 3D y presiona <strong>Recapturar vista</strong>.
+          </div>
+          <div id="issue-view-tools-row" style="display:none; gap:6px; margin-top:6px;">
+            <button type="button" class="btn btn-sm" id="btn-crop-issue-sbox" style="flex:1;" title="Crear Section Box centrado en el Pin 3D de esta incidencia">✂️ Recortar aquí</button>
+            <button type="button" class="btn btn-sm" id="btn-recapture-issue-view" style="flex:1;" title="Guardar la vista 3D, cortes y captura actuales en esta incidencia">📸 Recapturar vista</button>
+          </div>
+        </div>
 
         <div class="field-group">
           <label class="field-label">Título de la incidencia *</label>
@@ -649,6 +658,6 @@
 
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="/client/tools-and-ui.js?v=20261129_v6"></script>
+  <script type="module" src="/client/tools-and-ui.js?v=20261202_v7"></script>
 </body>
 </html>

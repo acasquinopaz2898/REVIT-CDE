@@ -387,7 +387,12 @@ function initViewerEngine() {
         openNewIssueDrawer(pinData);
       },
       onIssuePinClicked: (issue) => {
+        if (issue && issue.viewpoint) viewer.restoreViewpoint(issue.viewpoint, true);
         openExistingIssueDrawer(issue);
+      },
+      onViewpointRestored: () => {
+        updateCutSubbars();
+        refreshLevelRowStates();
       }
     }
   });
@@ -778,12 +783,35 @@ function renderIssuesList() {
   });
 }
 
+function setIssueSnapshotPreview(srcUrl) {
+  const img = document.getElementById('issue-snapshot-img');
+  const empty = document.getElementById('issue-snapshot-empty');
+  if (!img || !empty) return;
+  if (!srcUrl) {
+    img.style.display = 'none';
+    img.removeAttribute('src');
+    empty.style.display = 'block';
+    return;
+  }
+  img.onload = () => {
+    img.style.display = 'block';
+    empty.style.display = 'none';
+  };
+  img.onerror = () => {
+    img.style.display = 'none';
+    empty.style.display = 'block';
+  };
+  img.src = srcUrl;
+}
+
 function openNewIssueDrawer(pinData) {
   editingIssueId = null;
   pendingPinData = pinData;
 
   document.getElementById('issue-drawer-title').textContent = 'Nueva Incidencia ACC';
-  document.getElementById('issue-snapshot-img').src = pinData.snapshotBase64 || '';
+  setIssueSnapshotPreview(pinData.snapshotBase64 || '');
+  const toolsRow = document.getElementById('issue-view-tools-row');
+  if (toolsRow) toolsRow.style.display = 'none';
   document.getElementById('iss-title').value = '';
   document.getElementById('iss-status').value = 'Open';
   document.getElementById('iss-priority').value = 'Media';
@@ -813,7 +841,9 @@ function openExistingIssueDrawer(iss) {
   pendingPinData = null;
 
   document.getElementById('issue-drawer-title').textContent = `Incidencia #${iss.number}`;
-  document.getElementById('issue-snapshot-img').src = iss.hasSnapshot ? `${iss.snapshotUrl}?t=${Date.now()}` : '';
+  setIssueSnapshotPreview(iss.hasSnapshot ? `${iss.snapshotUrl}?t=${Date.now()}` : '');
+  const toolsRow = document.getElementById('issue-view-tools-row');
+  if (toolsRow) toolsRow.style.display = 'flex';
   document.getElementById('iss-title').value = iss.title || '';
   document.getElementById('iss-status').value = iss.status || 'Open';
   document.getElementById('iss-priority').value = iss.priority || 'Media';
@@ -1241,6 +1271,39 @@ function bindUiControls() {
   document.getElementById('btn-goto-issue-view').addEventListener('click', () => {
     const iss = issues.find((x) => x.id === editingIssueId);
     if (iss && iss.viewpoint) viewer.restoreViewpoint(iss.viewpoint, true);
+  });
+  document.getElementById('btn-crop-issue-sbox')?.addEventListener('click', () => {
+    const iss = issues.find((x) => x.id === editingIssueId);
+    if (!iss || !iss.pinPosition) {
+      showToast('Esta incidencia no tiene posición 3D para recortar.');
+      return;
+    }
+    if (viewer.fitSectionBoxAroundPoint(iss.pinPosition, 3.5)) {
+      updateCutSubbars();
+      showToast(`Section Box ajustado en Incidencia #${iss.number}.`);
+    }
+  });
+  document.getElementById('btn-recapture-issue-view')?.addEventListener('click', async () => {
+    if (!editingIssueId) return;
+    const vp = viewer.captureViewpoint();
+    const snap = viewer.captureSnapshotDataUrl();
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/issues/${editingIssueId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ viewpoint: vp, snapshotBase64: snap })
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        await loadIssues();
+        openExistingIssueDrawer(updated);
+        showToast(`Vista y captura actualizadas en Incidencia #${updated.number}.`);
+      } else {
+        showToast('No se pudo actualizar la captura.');
+      }
+    } catch {
+      showToast('Error de red al guardar la captura.');
+    }
   });
   document.getElementById('btn-delete-issue').addEventListener('click', async () => {
     if (!editingIssueId || !confirm('¿Eliminar esta incidencia?')) return;

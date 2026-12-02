@@ -77,6 +77,10 @@ namespace RevitCDE.Core.Models
         public double FieldOfView { get; set; } = 45.0;
         public double OrthoHeight { get; set; } = 25.0;
         public ClippingState Clipping { get; set; }
+        /// <summary>Niveles habilitados en el visor al momento de capturar la vista (null = todos).</summary>
+        public List<string> EnabledLevels { get; set; }
+        public bool? HideTopLevelCeilings { get; set; }
+        public bool? AutoCutUpperLevel { get; set; }
     }
 
     /// <summary>

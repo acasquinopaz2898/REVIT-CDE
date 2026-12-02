@@ -169,6 +169,8 @@ namespace RevitCDE.Core.DTOs
         public string RootCause { get; set; }
         public DateTime? DueDateUtc { get; set; }
         public List<string> Labels { get; set; }
+        public CameraViewpoint Viewpoint { get; set; }
+        public string SnapshotBase64 { get; set; }
     }
 
     public class AddIssueCommentRequest

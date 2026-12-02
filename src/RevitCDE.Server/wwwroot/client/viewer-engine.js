@@ -1874,6 +1874,8 @@ export class BimClientViewerEngine {
         boxMax: [this.sectionBoxBounds.max.x, this.sectionBoxBounds.max.y, this.sectionBoxBounds.max.z]
       };
     }
+    const allLevelsOn = this.allLevels.length === 0 || this.enabledLevels.size === this.allLevels.length;
+    const enabledLevels = allLevelsOn ? null : Array.from(this.enabledLevels);
     const orthoHeight = (this.orthoCamera.top - this.orthoCamera.bottom) / Math.max(this.orthoCamera.zoom, 0.01);
     return {
       position: [pos.x, pos.y, pos.z],
@@ -1882,28 +1884,48 @@ export class BimClientViewerEngine {
       projection: this.projectionMode,
       fieldOfView: this.perspCamera.fov,
       orthoHeight,
-      clipping
+      clipping,
+      enabledLevels,
+      hideTopLevelCeilings: this.hideTopLevelCeilings,
+      autoCutUpperLevel: this.autoCutUpperLevel
     };
   }
 
   restoreViewpoint(vp, animate = true) {
     if (!vp || !vp.position || !vp.target) return;
     if (vp.projection && vp.projection !== this.projectionMode) this.setProjectionMode(vp.projection);
+
+    // 1. Restaurar estado de niveles (o restaurar todos si la vista no tenía filtro de niveles)
+    if (this.allLevels.length > 0) {
+      if (Array.isArray(vp.enabledLevels) && vp.enabledLevels.length > 0) {
+        if (typeof vp.hideTopLevelCeilings === 'boolean') this.hideTopLevelCeilings = vp.hideTopLevelCeilings;
+        if (typeof vp.autoCutUpperLevel === 'boolean') this.autoCutUpperLevel = vp.autoCutUpperLevel;
+        this.enabledLevels = new Set(vp.enabledLevels);
+        this._applyLevelFiltering();
+      } else if (this.enabledLevels.size !== this.allLevels.length) {
+        this.showAllLevels();
+      }
+    }
+
+    // 2. Restaurar estado de planos de corte / Section Box
     if (vp.clipping) {
       if (vp.clipping.mode === 'plane' && vp.clipping.planeNormal && vp.clipping.planeOrigin) {
         this.gumballAnchor.position.set(...vp.clipping.planeOrigin);
         const n = new THREE.Vector3(...vp.clipping.planeNormal).normalize();
         this.gumballAnchor.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
         this.setClipMode('plane');
+        this._syncGumballToPlane();
       } else if (vp.clipping.mode === 'box' && vp.clipping.boxMin && vp.clipping.boxMax) {
         this.sectionBoxBounds.min.set(...vp.clipping.boxMin);
         this.sectionBoxBounds.max.set(...vp.clipping.boxMax);
         this.setClipMode('box');
+        this._syncSectionBoxPlanesAndVisuals();
         if (this.cb.onSectionBoxChanged) this.cb.onSectionBoxChanged(this.sectionBoxBounds);
       } else if (vp.clipping.mode === 'none' && this.clipMode !== 'none') {
         this.setClipMode('none');
       }
     }
+
     const p = new THREE.Vector3(...vp.position);
     const t = new THREE.Vector3(...vp.target);
     if (animate) this.animateCameraTo(p, t, 480);
@@ -1912,6 +1934,25 @@ export class BimClientViewerEngine {
       this.controls.target.copy(t);
       this.controls.update();
     }
+
+    if (this.cb.onViewpointRestored) this.cb.onViewpointRestored(vp);
+  }
+
+  fitSectionBoxAroundPoint(pointArr, halfSize = 3.5) {
+    if (!Array.isArray(pointArr) || pointArr.length < 3) return false;
+    const [x, y, z] = pointArr;
+    const minV = new THREE.Vector3(x - halfSize, y - 1.8, z - halfSize);
+    const maxV = new THREE.Vector3(x + halfSize, y + 2.6, z + halfSize);
+    if (!this.modelBounds.isEmpty()) {
+      minV.max(this.modelBounds.min.clone().addScalar(-0.5));
+      maxV.min(this.modelBounds.max.clone().addScalar(0.5));
+    }
+    this.sectionBoxBounds.set(minV, maxV);
+    this.setClipMode('box');
+    this._syncSectionBoxPlanesAndVisuals();
+    if (this.cb.onSectionBoxChanged) this.cb.onSectionBoxChanged(this.sectionBoxBounds);
+    this.fitCameraToBox(this.sectionBoxBounds, true);
+    return true;
   }
 
   captureSnapshotDataUrl() {

@@ -1153,8 +1153,8 @@ input[type="checkbox"] {
 .selection-bar {
   position: absolute;
   bottom: 92px;
-  left: 82px;
-  z-index: 26;
+  left: 406px;
+  z-index: 29;
   background: var(--surface-card);
   border: 1px solid var(--border-subtle);
   border-radius: 18px;
@@ -1165,6 +1165,11 @@ input[type="checkbox"] {
   flex-direction: column;
   gap: 8px;
   box-shadow: var(--shadow-float);
+  transition: left 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.side-panel.collapsed ~ .selection-bar {
+  left: 82px;
 }
 
 .selection-bar.visible {

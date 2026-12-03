@@ -133,6 +133,10 @@
             <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             <span>Gestión de Accesos (Admin)</span>
           </button>
+          <button class="dropdown-item" id="btn-open-activity-log" style="display:none;">
+            <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            <span>Registro de Sesiones (Log)</span>
+          </button>
           <button class="dropdown-item text-danger" id="btn-user-logout">
             <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             <span>Cerrar Sesión</span>
@@ -608,49 +612,86 @@
 
   <!-- ================= MODAL GESTIÓN DE USUARIOS (SOLO ADMINISTRADOR PRINCIPAL) ================= -->
   <div class="modal-overlay" id="user-mgr-modal" style="display:none;">
-    <div class="modal-card">
+    <div class="modal-card" style="max-width:860px;">
       <div class="modal-header">
         <div style="display:flex; align-items:center; gap:9px;">
           <div class="modal-header-icon">
             <svg class="ico" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           </div>
           <div>
-            <div class="modal-title">Gestión de Usuarios y Accesos al CDE</div>
-            <div class="modal-sub">Proyecto Residencial Marcona 220 · Control de Permisos</div>
+            <div class="modal-title">Panel de Administración CDE</div>
+            <div class="modal-sub">Proyecto Residencial Marcona 220 · Control de Accesos y Auditoría</div>
           </div>
         </div>
         <button class="btn btn-ghost btn-sm" id="btn-close-user-mgr" style="padding:4px 8px;">✕</button>
       </div>
 
       <div class="modal-body">
-        <div class="hierarchy-banner">
-          <div class="h-col">
-            <span class="h-role role-admin">👑 Administrador Principal</span>
-            <span class="h-desc">Visibilidad total: ve todo lo que hacen todos los usuarios.</span>
+        <div class="seg-role-filter" id="admin-modal-tabs" style="max-width:420px;">
+          <button type="button" class="seg-btn active" data-admin-tab="users">👥 Usuarios y Roles</button>
+          <button type="button" class="seg-btn" data-admin-tab="logs">📊 Registro de Sesiones (Log)</button>
+        </div>
+
+        <!-- TAB 1: Usuarios y Roles -->
+        <div id="admin-pane-users" style="display:flex; flex-direction:column; gap:14px;">
+          <div class="hierarchy-banner">
+            <div class="h-col">
+              <span class="h-role role-admin">👑 Administrador Principal</span>
+              <span class="h-desc">Visibilidad total: ve todo lo que hacen todos los usuarios.</span>
+            </div>
+            <div class="h-col">
+              <span class="h-role role-auditor">🔍 Auditores BIM</span>
+              <span class="h-desc">Ven todo lo que hace el cliente y auditan el modelo técnico.</span>
+            </div>
+            <div class="h-col">
+              <span class="h-role role-client">🏢 Cliente Check-In</span>
+              <span class="h-desc">Acceso al visor 3D, incidencias propias y observaciones públicas.</span>
+            </div>
           </div>
-          <div class="h-col">
-            <span class="h-role role-auditor">🔍 Auditores BIM</span>
-            <span class="h-desc">Ven todo lo que hace el cliente y auditan el modelo técnico.</span>
-          </div>
-          <div class="h-col">
-            <span class="h-role role-client">🏢 Cliente Check-In</span>
-            <span class="h-desc">Acceso al visor 3D, incidencias propias y observaciones públicas.</span>
+
+          <div class="users-table-wrap">
+            <table class="users-table">
+              <thead>
+                <tr>
+                  <th>Usuario</th>
+                  <th>Nombre</th>
+                  <th>Rol</th>
+                  <th>Jerarquía de Visibilidad</th>
+                  <th>Acceso</th>
+                </tr>
+              </thead>
+              <tbody id="user-mgr-tbody"></tbody>
+            </table>
           </div>
         </div>
 
-        <div class="users-table-wrap">
-          <table class="users-table">
-            <thead>
-              <tr>
-                <th>Usuario</th>
-                <th>Nombre</th>
-                <th>Rol</th>
-                <th>Jerarquía de Visibilidad</th>
-                <th>Acceso</th>
-              </tr>
-            </thead>
-            <tbody id="user-mgr-tbody"></tbody>
-          </table>
+        <!-- TAB 2: Registro Macro de Sesiones (Ingreso/Salida) + Desglose de Acciones -->
+        <div id="admin-pane-logs" style="display:none; flex-direction:column; gap:12px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <span style="font-size:11.5px; color:var(--text-muted);">
+              Vista macro de ingresos y salidas. Haz clic en <strong>Desglosar</strong> en cualquier sesión o descarga el reporte para ver las acciones realizadas.
+            </span>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-sm" id="btn-refresh-activity-logs">🔄 Actualizar</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-export-activity-csv">📥 Descargar Reporte (CSV)</button>
+            </div>
+          </div>
+
+          <div class="users-table-wrap">
+            <table class="users-table">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Usuario</th>
+                  <th>Rol</th>
+                  <th>Hora Ingreso</th>
+                  <th>Hora Salida</th>
+                  <th style="text-align:right;">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="activity-logs-tbody"></tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
@@ -658,6 +699,6 @@
 
   <div class="toast" id="toast"></div>
 
-  <script type="module" src="/client/tools-and-ui.js?v=20261202_v9"></script>
+  <script type="module" src="/client/tools-and-ui.js?v=20261202_v11"></script>
 </body>
 </html>

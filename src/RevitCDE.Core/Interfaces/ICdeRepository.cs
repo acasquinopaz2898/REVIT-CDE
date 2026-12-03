@@ -43,5 +43,11 @@ namespace RevitCDE.Core.Interfaces
         Task<CdeIssue> UpdateIssueAsync(string projectId, string issueId, CdeIssue updated);
         Task<IssueComment> AddIssueCommentAsync(string projectId, string issueId, IssueComment comment);
         Task<bool> DeleteIssueAsync(string projectId, string issueId);
+
+        // --- Auditoría / Registro de Sesiones (Solo Administrador) ---
+        Task<UserSessionLog> StartUserSessionAsync(string projectId, UserSessionLog session);
+        Task<bool> EndUserSessionAsync(string projectId, string sessionId);
+        Task<bool> RecordUserActionAsync(string projectId, string sessionId, string username, string displayName, UserActionEntry action);
+        Task<List<UserSessionLog>> GetActivityLogsAsync(string projectId);
     }
 }

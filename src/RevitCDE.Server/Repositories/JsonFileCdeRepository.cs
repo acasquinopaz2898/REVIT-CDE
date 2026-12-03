@@ -703,6 +703,84 @@ namespace RevitCDE.Server.Repositories
             }
         }
 
+        // --- Auditoría / Registro de Sesiones (Solo Administrador) ---
+
+        public Task<UserSessionLog> StartUserSessionAsync(string projectId, UserSessionLog session) =>
+            WithWriteLockAsync(() =>
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                if (p == null) return null!;
+                p.ActivityLogs ??= new List<UserSessionLog>();
+                if (string.IsNullOrWhiteSpace(session.Id))
+                    session.Id = Guid.NewGuid().ToString("N");
+                session.ProjectId = projectId;
+                session.LoginAtUtc = DateTime.UtcNow;
+                session.LastSeenAtUtc = DateTime.UtcNow;
+                session.Actions ??= new List<UserActionEntry>();
+                p.ActivityLogs.Add(CloneObject(session));
+                // Retener las últimas 500 sesiones para mantener ligero el JSON
+                if (p.ActivityLogs.Count > 500)
+                {
+                    p.ActivityLogs = p.ActivityLogs
+                        .OrderByDescending(s => s.LoginAtUtc)
+                        .Take(500)
+                        .ToList();
+                }
+                return CloneObject(session);
+            });
+
+        public Task<bool> EndUserSessionAsync(string projectId, string sessionId) =>
+            WithWriteLockAsync(() =>
+            {
+                if (string.IsNullOrWhiteSpace(sessionId)) return false;
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                var session = p?.ActivityLogs?.FirstOrDefault(s => s.Id == sessionId);
+                if (session == null) return false;
+                session.LogoutAtUtc = DateTime.UtcNow;
+                session.LastSeenAtUtc = DateTime.UtcNow;
+                return true;
+            });
+
+        public Task<bool> RecordUserActionAsync(string projectId, string sessionId, string username, string displayName, UserActionEntry action) =>
+            WithWriteLockAsync(() =>
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                if (p == null) return false;
+                p.ActivityLogs ??= new List<UserSessionLog>();
+
+                UserSessionLog? session = !string.IsNullOrWhiteSpace(sessionId)
+                    ? p.ActivityLogs.FirstOrDefault(s => s.Id == sessionId)
+                    : null;
+
+                if (session == null && (!string.IsNullOrWhiteSpace(username) || !string.IsNullOrWhiteSpace(displayName)))
+                {
+                    session = p.ActivityLogs
+                        .OrderByDescending(s => s.LoginAtUtc)
+                        .FirstOrDefault(s =>
+                            (!string.IsNullOrWhiteSpace(username) && string.Equals(s.Username, username, StringComparison.OrdinalIgnoreCase)) ||
+                            (!string.IsNullOrWhiteSpace(displayName) && string.Equals(s.DisplayName, displayName, StringComparison.OrdinalIgnoreCase)));
+                }
+
+                if (session == null) return false;
+
+                session.Actions ??= new List<UserActionEntry>();
+                action.TimestampUtc = DateTime.UtcNow;
+                session.Actions.Add(action);
+                session.LastSeenAtUtc = DateTime.UtcNow;
+                return true;
+            });
+
+        public Task<List<UserSessionLog>> GetActivityLogsAsync(string projectId) =>
+            WithReadLockAsync(() =>
+            {
+                var p = _projects.FirstOrDefault(x => x.Id == projectId);
+                if (p?.ActivityLogs == null) return new List<UserSessionLog>();
+                return p.ActivityLogs
+                    .OrderByDescending(s => s.LoginAtUtc)
+                    .Select(CloneObject)
+                    .ToList();
+            });
+
         private static T CloneObject<T>(T obj)
         {
             return JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(obj, JsonOptions), JsonOptions)!;

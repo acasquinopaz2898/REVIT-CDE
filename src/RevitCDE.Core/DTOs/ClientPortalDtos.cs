@@ -50,8 +50,23 @@ namespace RevitCDE.Core.DTOs
         public string Username { get; set; } = string.Empty;
         public string ViewerName { get; set; } = "Cliente";
         public string Role { get; set; } = "Cliente";
+        public string SessionId { get; set; } = string.Empty;
         public string Message { get; set; } = string.Empty;
         public DateTime ExpiresAtUtc { get; set; }
+    }
+
+    public class ClientLogoutRequest
+    {
+        public string SessionId { get; set; } = string.Empty;
+    }
+
+    public class RecordActivityRequest
+    {
+        public string SessionId { get; set; } = string.Empty;
+        public string Username { get; set; } = string.Empty;
+        public string DisplayName { get; set; } = string.Empty;
+        public string ActionType { get; set; } = string.Empty;
+        public string Summary { get; set; } = string.Empty;
     }
 
     public class ProjectUserDto

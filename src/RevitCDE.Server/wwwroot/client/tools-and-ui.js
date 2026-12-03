@@ -211,6 +211,7 @@ async function bootstrap() {
     const savedName = sessionStorage.getItem(`cde_client_name_${projectId}`);
     const savedRole = sessionStorage.getItem(`cde_client_role_${projectId}`);
     const savedUname = sessionStorage.getItem(`cde_client_uname_${projectId}`);
+    const savedSid = sessionStorage.getItem(`cde_client_sid_${projectId}`);
     if (savedName) {
       viewerName = savedName;
       const vInput = document.getElementById('viewer-name-input');
@@ -218,6 +219,7 @@ async function bootstrap() {
     }
     if (savedRole) userRole = savedRole;
     if (savedUname) currentUsername = savedUname;
+    if (savedSid) currentSessionId = savedSid;
 
     if (savedToken) {
       clientToken = savedToken;
@@ -238,7 +240,24 @@ function showLoginError(msg) {
 
 let userRole = 'Cliente';
 let currentUsername = '';
+let currentSessionId = '';
 let currentRoleFilter = 'all';
+let cachedActivityLogs = [];
+
+function logUserAction(actionType, summary) {
+  if (!projectId || !currentSessionId) return;
+  fetch(`/api/client/projects/${encodeURIComponent(projectId)}/activity`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      sessionId: currentSessionId,
+      username: currentUsername,
+      displayName: viewerName,
+      actionType,
+      summary
+    })
+  }).catch(() => {});
+}
 
 function updateUserProfileUI(name, role) {
   const nameEl = document.getElementById('user-display-name');
@@ -277,8 +296,13 @@ function updateUserProfileUI(name, role) {
     }
   }
 
+  const isAdmin = displayRole.toLowerCase().includes('admin');
   if (adminBtn) {
-    adminBtn.style.display = displayRole.toLowerCase().includes('admin') ? 'flex' : 'none';
+    adminBtn.style.display = isAdmin ? 'flex' : 'none';
+  }
+  const logBtn = document.getElementById('btn-open-activity-log');
+  if (logBtn) {
+    logBtn.style.display = isAdmin ? 'flex' : 'none';
   }
 
   const isClient = displayRole.toLowerCase().includes('cliente');
@@ -311,11 +335,13 @@ async function handleLoginSubmit() {
     viewerName = data.viewerName || effectiveUser;
     userRole = data.role || 'Cliente';
     currentUsername = data.username || effectiveUser;
+    currentSessionId = data.sessionId || '';
 
     sessionStorage.setItem(`cde_client_token_${projectId}`, clientToken);
     sessionStorage.setItem(`cde_client_name_${projectId}`, viewerName);
     sessionStorage.setItem(`cde_client_role_${projectId}`, userRole);
     sessionStorage.setItem(`cde_client_uname_${projectId}`, currentUsername);
+    sessionStorage.setItem(`cde_client_sid_${projectId}`, currentSessionId);
 
     updateUserProfileUI(viewerName, userRole);
     await tryEnterPortal();
@@ -921,7 +947,7 @@ async function saveCurrentIssue() {
 
     const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/issues`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Session-Id': currentSessionId || '' },
       body: JSON.stringify(payload)
     });
     if (res.ok) {
@@ -946,7 +972,7 @@ async function saveCurrentIssue() {
 
     const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/issues/${editingIssueId}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Session-Id': currentSessionId || '' },
       body: JSON.stringify(payload)
     });
     if (res.ok) {
@@ -1260,6 +1286,7 @@ function bindUiControls() {
   });
   document.getElementById('btn-export-bcf').addEventListener('click', () => {
     const status = document.getElementById('issue-filter-status').value;
+    logUserAction('Exportación BCF', `Exportó incidencias BCF 2.1 (filtro: ${status})`);
     window.location.href = `/api/projects/${encodeURIComponent(projectId)}/issues/export/bcf?status=${encodeURIComponent(status)}`;
     showToast('Exportando incidencias en formato estándar BCF 2.1 (.bcf)...');
   });
@@ -1294,7 +1321,7 @@ function bindUiControls() {
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/issues/${editingIssueId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Session-Id': currentSessionId || '' },
         body: JSON.stringify({ viewpoint: vp, snapshotBase64: snap })
       });
       if (res.ok) {
@@ -1311,7 +1338,10 @@ function bindUiControls() {
   });
   document.getElementById('btn-delete-issue').addEventListener('click', async () => {
     if (!editingIssueId || !confirm('¿Eliminar esta incidencia?')) return;
-    await fetch(`/api/projects/${encodeURIComponent(projectId)}/issues/${editingIssueId}`, { method: 'DELETE' });
+    await fetch(`/api/projects/${encodeURIComponent(projectId)}/issues/${editingIssueId}`, {
+      method: 'DELETE',
+      headers: { 'X-Session-Id': currentSessionId || '' }
+    });
     document.getElementById('issue-drawer').classList.remove('open');
     await loadIssues();
     showToast('Incidencia eliminada.');
@@ -1547,23 +1577,191 @@ if (userProfileWidget && userDropdownMenu) {
 }
 
 function performLogout() {
+  if (projectId && currentSessionId) {
+    fetch(`/api/client/projects/${encodeURIComponent(projectId)}/logout?sessionId=${encodeURIComponent(currentSessionId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: currentSessionId })
+    }).catch(() => {});
+  }
+  currentSessionId = '';
   sessionStorage.removeItem(`cde_client_token_${projectId}`);
   sessionStorage.removeItem(`cde_client_name_${projectId}`);
   sessionStorage.removeItem(`cde_client_role_${projectId}`);
   sessionStorage.removeItem(`cde_client_uname_${projectId}`);
+  sessionStorage.removeItem(`cde_client_sid_${projectId}`);
   if (userDropdownMenu) userDropdownMenu.style.display = 'none';
   document.getElementById('login-gate').classList.remove('hidden');
   showToast('Has cerrado sesión correctamente.');
 }
 
+window.addEventListener('pagehide', () => {
+  if (projectId && currentSessionId && navigator.sendBeacon) {
+    navigator.sendBeacon(`/api/client/projects/${encodeURIComponent(projectId)}/logout?sessionId=${encodeURIComponent(currentSessionId)}`);
+  }
+});
+
 document.getElementById('btn-user-logout')?.addEventListener('click', performLogout);
 document.getElementById('btn-topbar-logout')?.addEventListener('click', performLogout);
 
-// User Management Modal (Solo Administrador Principal)
+// User Management & Activity Log Modal (Solo Administrador Principal)
+function switchAdminModalTab(tabKey) {
+  document.querySelectorAll('#admin-modal-tabs .seg-btn').forEach((b) => {
+    b.classList.toggle('active', b.getAttribute('data-admin-tab') === tabKey);
+  });
+  const usersPane = document.getElementById('admin-pane-users');
+  const logsPane = document.getElementById('admin-pane-logs');
+  if (usersPane) usersPane.style.display = tabKey === 'users' ? 'flex' : 'none';
+  if (logsPane) logsPane.style.display = tabKey === 'logs' ? 'flex' : 'none';
+  if (tabKey === 'logs') loadActivityLogs();
+}
+
+document.querySelectorAll('#admin-modal-tabs .seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => switchAdminModalTab(btn.getAttribute('data-admin-tab') || 'users'));
+});
+
 document.getElementById('btn-open-user-mgr')?.addEventListener('click', () => {
   if (userDropdownMenu) userDropdownMenu.style.display = 'none';
+  switchAdminModalTab('users');
   openUserManagementModal();
 });
+
+document.getElementById('btn-open-activity-log')?.addEventListener('click', () => {
+  if (userDropdownMenu) userDropdownMenu.style.display = 'none';
+  openUserManagementModal();
+  switchAdminModalTab('logs');
+});
+
+document.getElementById('btn-refresh-activity-logs')?.addEventListener('click', loadActivityLogs);
+document.getElementById('btn-export-activity-csv')?.addEventListener('click', exportActivityLogsCsv);
+
+async function loadActivityLogs() {
+  const tbody = document.getElementById('activity-logs-tbody');
+  if (!tbody) return;
+  tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:18px;">Cargando registro de sesiones...</td></tr>';
+
+  try {
+    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/activity-logs`, {
+      headers: { 'X-Client-Token': clientToken || '' }
+    });
+    if (!res.ok) {
+      tbody.innerHTML = '<tr><td colspan="6" style="color:var(--danger); text-align:center; padding:14px;">Acceso restringido: solo el Administrador Principal puede consultar este registro.</td></tr>';
+      return;
+    }
+
+    cachedActivityLogs = await res.json();
+    tbody.innerHTML = '';
+
+    if (cachedActivityLogs.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:18px;">Aún no hay sesiones registradas. Las próximas conexiones aparecerán aquí automáticamente.</td></tr>';
+      return;
+    }
+
+    cachedActivityLogs.forEach((s, idx) => {
+      const loginDt = new Date(s.loginAtUtc);
+      const dateStr = loginDt.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      const inTime = loginDt.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const outTime = s.logoutAtUtc
+        ? new Date(s.logoutAtUtc).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        : '<span style="color:var(--success); font-weight:700;">● En sesión</span>';
+
+      const isAdm = (s.role || '').toLowerCase().includes('admin');
+      const isAud = (s.role || '').toLowerCase().includes('auditor');
+      const roleBadge = isAdm
+        ? '<span class="user-role-pill role-admin">👑 Admin</span>'
+        : isAud
+        ? '<span class="user-role-pill role-auditor">🔍 Auditor</span>'
+        : '<span class="user-role-pill role-client">🏢 Cliente</span>';
+
+      const actions = Array.isArray(s.actions) ? s.actions : [];
+      const detailRowId = `log-detail-row-${idx}`;
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td style="font-variant-numeric:tabular-nums; white-space:nowrap;">${dateStr}</td>
+        <td><strong>${escapeHtml(s.displayName || s.username)}</strong><div style="font-size:10.5px; color:var(--text-muted);">${escapeHtml(s.username)}</div></td>
+        <td>${roleBadge}</td>
+        <td style="font-variant-numeric:tabular-nums; font-weight:600;">${inTime}</td>
+        <td style="font-variant-numeric:tabular-nums;">${outTime}</td>
+        <td style="text-align:right;">
+          <button type="button" class="btn btn-sm" data-toggle-detail="${detailRowId}" style="padding:4px 9px; font-size:11px;">
+            Desglosar (${actions.length})
+          </button>
+        </td>
+      `;
+      tbody.appendChild(tr);
+
+      // Fila oculta de desglose de acciones (solo visible al hacer clic en Desglosar)
+      const detailTr = document.createElement('tr');
+      detailTr.id = detailRowId;
+      detailTr.style.display = 'none';
+      detailTr.style.background = 'var(--surface-subtle)';
+
+      let actionsHtml = '';
+      if (actions.length === 0) {
+        actionsHtml = '<div style="font-size:11.5px; color:var(--text-muted); padding:4px 0;">Solo visualización / navegación 3D (sin modificaciones registradas).</div>';
+      } else {
+        actionsHtml = '<div style="display:flex; flex-direction:column; gap:5px;">' +
+          actions.map((a) => {
+            const t = new Date(a.timestampUtc).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            return `<div style="font-size:11.5px; display:flex; gap:8px; align-items:baseline;">
+              <code style="font-size:10.5px; color:var(--text-muted); white-space:nowrap;">${t}</code>
+              <strong style="color:var(--brand-primary); white-space:nowrap;">[${escapeHtml(a.actionType)}]</strong>
+              <span>${escapeHtml(a.summary)}</span>
+            </div>`;
+          }).join('') +
+          '</div>';
+      }
+
+      detailTr.innerHTML = `<td colspan="6" style="padding:10px 16px;">${actionsHtml}</td>`;
+      tbody.appendChild(detailTr);
+
+      const toggleBtn = tr.querySelector(`[data-toggle-detail="${detailRowId}"]`);
+      toggleBtn?.addEventListener('click', () => {
+        const isOpen = detailTr.style.display !== 'none';
+        detailTr.style.display = isOpen ? 'none' : 'table-row';
+        toggleBtn.textContent = isOpen ? `Desglosar (${actions.length})` : `Ocultar (${actions.length})`;
+      });
+    });
+  } catch {
+    tbody.innerHTML = '<tr><td colspan="6" style="color:var(--danger); text-align:center; padding:14px;">Error al cargar el registro de sesiones.</td></tr>';
+  }
+}
+
+function exportActivityLogsCsv() {
+  if (!cachedActivityLogs || cachedActivityLogs.length === 0) {
+    showToast('No hay sesiones registradas para exportar.');
+    return;
+  }
+  const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = ['Fecha,Usuario,Nombre,Rol,Hora Ingreso,Hora Salida,Total Acciones,Hora Accion,Tipo Accion,Detalle Accion'];
+
+  cachedActivityLogs.forEach((s) => {
+    const loginDt = new Date(s.loginAtUtc);
+    const dateStr = loginDt.toLocaleDateString('es-PE');
+    const inTime = loginDt.toLocaleTimeString('es-PE');
+    const outTime = s.logoutAtUtc ? new Date(s.logoutAtUtc).toLocaleTimeString('es-PE') : 'En sesion';
+    const actions = Array.isArray(s.actions) ? s.actions : [];
+
+    if (actions.length === 0) {
+      lines.push([dateStr, s.username, s.displayName, s.role, inTime, outTime, 0, '', 'Visualizacion', 'Sin modificaciones'].map(csvEsc).join(','));
+    } else {
+      actions.forEach((a) => {
+        const aTime = new Date(a.timestampUtc).toLocaleTimeString('es-PE');
+        lines.push([dateStr, s.username, s.displayName, s.role, inTime, outTime, actions.length, aTime, a.actionType, a.summary].map(csvEsc).join(','));
+      });
+    }
+  });
+
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `reporte_actividad_cde_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('Reporte CSV de sesiones y acciones descargado.');
+}
 
 document.getElementById('btn-close-user-mgr')?.addEventListener('click', () => {
   const modal = document.getElementById('user-mgr-modal');

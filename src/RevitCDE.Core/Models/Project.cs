@@ -34,5 +34,10 @@ namespace RevitCDE.Core.Models
         /// Incidencias estilo ACC con pin 3D, vistas y soporte BCF 2.1.
         /// </summary>
         public List<CdeIssue> Issues { get; set; } = new List<CdeIssue>();
+
+        /// <summary>
+        /// Registro de sesiones de usuarios (ingreso, salida y acciones) visible solo para el Administrador Principal.
+        /// </summary>
+        public List<UserSessionLog> ActivityLogs { get; set; } = new List<UserSessionLog>();
     }
 }

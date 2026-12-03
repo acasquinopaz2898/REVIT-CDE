@@ -151,4 +151,30 @@ namespace RevitCDE.Core.Models
         public List<IssueComment> Comments { get; set; } = new List<IssueComment>();
         public List<string> Labels { get; set; } = new List<string>();
     }
+
+    /// <summary>
+    /// Acción individual registrada dentro de una sesión de usuario en el Portal Web CDE.
+    /// </summary>
+    public class UserActionEntry
+    {
+        public DateTime TimestampUtc { get; set; } = DateTime.UtcNow;
+        public string ActionType { get; set; } = string.Empty;
+        public string Summary { get; set; } = string.Empty;
+    }
+
+    /// <summary>
+    /// Registro macro de sesión de usuario (ingreso, salida y desglose opcional de acciones).
+    /// </summary>
+    public class UserSessionLog
+    {
+        public string Id { get; set; } = Guid.NewGuid().ToString("N");
+        public string ProjectId { get; set; } = string.Empty;
+        public string Username { get; set; } = string.Empty;
+        public string DisplayName { get; set; } = string.Empty;
+        public string Role { get; set; } = "Cliente";
+        public DateTime LoginAtUtc { get; set; } = DateTime.UtcNow;
+        public DateTime? LogoutAtUtc { get; set; }
+        public DateTime LastSeenAtUtc { get; set; } = DateTime.UtcNow;
+        public List<UserActionEntry> Actions { get; set; } = new List<UserActionEntry>();
+    }
 }

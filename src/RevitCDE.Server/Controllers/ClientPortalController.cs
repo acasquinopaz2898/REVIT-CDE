@@ -394,6 +394,14 @@ namespace RevitCDE.Server.Controllers
 
             var (token, expires) = _authService.IssueToken(projectId, viewerName);
 
+            var session = await _repository.StartUserSessionAsync(projectId, new UserSessionLog
+            {
+                ProjectId = projectId,
+                Username = string.IsNullOrWhiteSpace(resolvedUsername) ? viewerName : resolvedUsername,
+                DisplayName = viewerName,
+                Role = resolvedRole
+            });
+
             return Ok(new ClientLoginResponse
             {
                 Success = true,
@@ -401,9 +409,76 @@ namespace RevitCDE.Server.Controllers
                 Username = resolvedUsername,
                 ViewerName = viewerName,
                 Role = resolvedRole,
+                SessionId = session?.Id ?? string.Empty,
                 ExpiresAtUtc = expires,
                 Message = "Acceso autorizado."
             });
+        }
+
+        [HttpPost("api/client/projects/{projectId}/logout")]
+        public async Task<IActionResult> ClientLogout(
+            string projectId,
+            [FromQuery] string? sessionId = null,
+            [FromBody] ClientLogoutRequest? req = null)
+        {
+            string sid = !string.IsNullOrWhiteSpace(req?.SessionId) ? req.SessionId : (sessionId ?? string.Empty);
+            if (!string.IsNullOrWhiteSpace(sid))
+            {
+                await _repository.EndUserSessionAsync(projectId, sid);
+            }
+            return Ok(new { LoggedOut = true });
+        }
+
+        [HttpPost("api/client/projects/{projectId}/activity")]
+        public async Task<IActionResult> RecordClientActivity(
+            string projectId,
+            [FromBody] RecordActivityRequest req)
+        {
+            if (req == null || string.IsNullOrWhiteSpace(req.Summary))
+                return BadRequest();
+
+            await _repository.RecordUserActionAsync(
+                projectId,
+                req.SessionId,
+                req.Username,
+                req.DisplayName,
+                new UserActionEntry
+                {
+                    ActionType = string.IsNullOrWhiteSpace(req.ActionType) ? "Acción" : req.ActionType.Trim(),
+                    Summary = req.Summary.Trim()
+                });
+            return Ok(new { Recorded = true });
+        }
+
+        /// <summary>
+        /// Devuelve el registro macro de sesiones (ingreso/salida) y el desglose de acciones.
+        /// EXCLUSIVO para el Administrador Principal.
+        /// </summary>
+        [HttpGet("api/projects/{projectId}/activity-logs")]
+        public async Task<ActionResult<List<UserSessionLog>>> GetActivityLogs(string projectId)
+        {
+            var project = await _repository.GetProjectByIdAsync(projectId);
+            if (project == null) return NotFound("Proyecto no encontrado.");
+
+            string token = Request.Headers["X-Client-Token"].FirstOrDefault() ?? string.Empty;
+            if (!_authService.TryValidateToken(token, projectId, out var tokenPayload) || tokenPayload == null)
+                return Unauthorized("Token de sesión inválido o expirado.");
+
+            string viewerName = tokenPayload.ViewerName ?? string.Empty;
+
+            var users = project.ClientPortal?.Users ?? new List<ProjectUserAccount>();
+            var caller = users.FirstOrDefault(u =>
+                string.Equals(u.DisplayName, viewerName, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(u.Username, viewerName, StringComparison.OrdinalIgnoreCase));
+
+            bool isAdmin = caller != null &&
+                (caller.Role ?? string.Empty).IndexOf("admin", StringComparison.OrdinalIgnoreCase) >= 0;
+
+            if (!isAdmin)
+                return StatusCode(403, "Acceso denegado: el registro de actividad es exclusivo para el Administrador Principal.");
+
+            var logs = await _repository.GetActivityLogsAsync(projectId);
+            return Ok(logs);
         }
 
         /// <summary>
@@ -663,6 +738,12 @@ namespace RevitCDE.Server.Controllers
             };
 
             var saved = await _repository.AddIssueAsync(projectId, issue);
+            string sid = Request.Headers["X-Session-Id"].FirstOrDefault() ?? string.Empty;
+            await _repository.RecordUserActionAsync(projectId, sid, string.Empty, saved.CreatedBy, new UserActionEntry
+            {
+                ActionType = "Incidencia creada",
+                Summary = $"Creó Incidencia #{saved.Number}: {saved.Title}"
+            });
             return Ok(MapIssueDto(projectId, saved));
         }
 
@@ -707,6 +788,16 @@ namespace RevitCDE.Server.Controllers
 
             var updated = await _repository.UpdateIssueAsync(projectId, issueId, patch);
             if (updated == null) return NotFound("Incidencia no encontrada.");
+            string sid = Request.Headers["X-Session-Id"].FirstOrDefault() ?? string.Empty;
+            string actType = !string.IsNullOrWhiteSpace(req.SnapshotBase64) ? "Recaptura de vista" : "Incidencia editada";
+            string actDesc = !string.IsNullOrWhiteSpace(req.SnapshotBase64)
+                ? $"Recapturó vista y corte en Incidencia #{updated.Number}: {updated.Title}"
+                : $"Editó Incidencia #{updated.Number}: {updated.Title} (Estado: {updated.Status})";
+            await _repository.RecordUserActionAsync(projectId, sid, string.Empty, string.Empty, new UserActionEntry
+            {
+                ActionType = actType,
+                Summary = actDesc
+            });
             return Ok(MapIssueDto(projectId, updated));
         }
 
@@ -727,6 +818,12 @@ namespace RevitCDE.Server.Controllers
 
             var saved = await _repository.AddIssueCommentAsync(projectId, issueId, comment);
             if (saved == null) return NotFound("Incidencia no encontrada.");
+            string sid = Request.Headers["X-Session-Id"].FirstOrDefault() ?? string.Empty;
+            await _repository.RecordUserActionAsync(projectId, sid, string.Empty, saved.Author, new UserActionEntry
+            {
+                ActionType = "Comentario",
+                Summary = $"Comentó en incidencia: \"{saved.Text}\""
+            });
             return Ok(saved);
         }
 
@@ -740,6 +837,12 @@ namespace RevitCDE.Server.Controllers
                 await _storageService.DeleteFileAsync(existing.SnapshotStoragePath);
             }
             await _repository.DeleteIssueAsync(projectId, issueId);
+            string sid = Request.Headers["X-Session-Id"].FirstOrDefault() ?? string.Empty;
+            await _repository.RecordUserActionAsync(projectId, sid, string.Empty, string.Empty, new UserActionEntry
+            {
+                ActionType = "Incidencia eliminada",
+                Summary = $"Eliminó Incidencia #{existing.Number}: {existing.Title}"
+            });
             return Ok(new { Deleted = true });
         }
 

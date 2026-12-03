@@ -711,18 +711,20 @@ export class BimClientViewerEngine {
             }
           }
 
-          // Clean architectural feature edges (28° avoids diagonal triangulation artifacts)
+          // Clean architectural feature edges (welded vertices + crease-only, eliminates stair/wall triangulation diagonals)
           try {
-            const edgeGeo = new THREE.EdgesGeometry(child.geometry, 28);
-            const edgeMat = new THREE.LineBasicMaterial({
-              color: 0x1e2523,
-              transparent: true,
-              opacity: 0.36
-            });
-            const edges = new THREE.LineSegments(edgeGeo, edgeMat);
-            edges.userData.isCadEdge = true;
-            edges.visible = this.showEdges;
-            child.add(edges);
+            const edgeGeo = this._buildCleanArchitecturalEdges(child.geometry, 28);
+            if (edgeGeo) {
+              const edgeMat = new THREE.LineBasicMaterial({
+                color: 0x1e2523,
+                transparent: true,
+                opacity: 0.36
+              });
+              const edges = new THREE.LineSegments(edgeGeo, edgeMat);
+              edges.userData.isCadEdge = true;
+              edges.visible = this.showEdges;
+              child.add(edges);
+            }
           } catch {}
 
           this._applyVisualModeToMesh(child);
@@ -745,6 +747,85 @@ export class BimClientViewerEngine {
         resolve({ modelId, isV2, levels: modelLevels, elementCount: elementsMeta.length });
       }, reject);
     });
+  }
+
+  _buildCleanArchitecturalEdges(geometry, thresholdDeg = 28) {
+    const posAttr = geometry.attributes.position;
+    if (!posAttr || posAttr.count < 3) return null;
+
+    const indexAttr = geometry.index;
+    const triCount = indexAttr ? Math.floor(indexAttr.count / 3) : Math.floor(posAttr.count / 3);
+    if (triCount === 0) return null;
+
+    const thresholdDot = Math.cos(THREE.MathUtils.degToRad(thresholdDeg));
+    const precision = 500; // 2mm weld tolerance for Revit triangulated faces
+
+    const quantKey = (x, y, z) =>
+      `${Math.round(x * precision)},${Math.round(y * precision)},${Math.round(z * precision)}`;
+
+    const edgeMap = new Map();
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const ab = new THREE.Vector3(), ac = new THREE.Vector3(), n = new THREE.Vector3();
+
+    const addEdge = (k1, k2, p1x, p1y, p1z, p2x, p2y, p2z, nx, ny, nz) => {
+      if (k1 === k2) return;
+      const key = k1 < k2 ? `${k1}|${k2}` : `${k2}|${k1}`;
+      let entry = edgeMap.get(key);
+      if (!entry) {
+        edgeMap.set(key, {
+          p1x, p1y, p1z, p2x, p2y, p2z,
+          nx, ny, nz,
+          count: 1,
+          isCrease: false
+        });
+      } else {
+        entry.count++;
+        if (!entry.isCrease) {
+          const dot = entry.nx * nx + entry.ny * ny + entry.nz * nz;
+          if (Math.abs(dot) <= thresholdDot) {
+            entry.isCrease = true;
+          }
+        }
+      }
+    };
+
+    for (let t = 0; t < triCount; t++) {
+      const i0 = indexAttr ? indexAttr.getX(t * 3) : t * 3;
+      const i1 = indexAttr ? indexAttr.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = indexAttr ? indexAttr.getX(t * 3 + 2) : t * 3 + 2;
+
+      a.fromBufferAttribute(posAttr, i0);
+      b.fromBufferAttribute(posAttr, i1);
+      c.fromBufferAttribute(posAttr, i2);
+
+      ab.subVectors(b, a);
+      ac.subVectors(c, a);
+      n.crossVectors(ab, ac);
+      const lenSq = n.lengthSq();
+      if (lenSq < 1e-12) continue;
+      n.divideScalar(Math.sqrt(lenSq));
+
+      const k0 = quantKey(a.x, a.y, a.z);
+      const k1 = quantKey(b.x, b.y, b.z);
+      const k2 = quantKey(c.x, c.y, c.z);
+
+      addEdge(k0, k1, a.x, a.y, a.z, b.x, b.y, b.z, n.x, n.y, n.z);
+      addEdge(k1, k2, b.x, b.y, b.z, c.x, c.y, c.z, n.x, n.y, n.z);
+      addEdge(k2, k0, c.x, c.y, c.z, a.x, a.y, a.z, n.x, n.y, n.z);
+    }
+
+    const verts = [];
+    edgeMap.forEach((e) => {
+      // Solo dibujar aristas reales (2+ caras con quiebre >= thresholdDeg), descartando diagonales coplanares y T-junctions
+      if (e.count >= 2 && e.isCrease) {
+        verts.push(e.p1x, e.p1y, e.p1z, e.p2x, e.p2y, e.p2z);
+      }
+    });
+
+    if (verts.length === 0) return null;
+    const edgeGeo = new THREE.BufferGeometry();
+    edgeGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    return edgeGeo;
   }
 
   setModelVisibility(modelId, visible) {

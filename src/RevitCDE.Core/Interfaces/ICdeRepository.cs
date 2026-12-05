@@ -23,6 +23,7 @@ namespace RevitCDE.Core.Interfaces
         Task<List<ModelVersion>> GetVersionsByModelIdAsync(string modelId);
         Task<ModelVersion> GetVersionByIdAsync(string versionId);
         Task<ModelVersion> AddVersionAsync(string modelId, ModelVersion version);
+        Task<ModelVersion> SetVersionClientDownloadAsync(string versionId, bool allow);
 
         Task<bool> AcquireLockAsync(string modelId, string username, string hostname, string comment);
         Task<bool> ReleaseLockAsync(string modelId, string username);

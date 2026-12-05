@@ -516,7 +516,11 @@ namespace RevitCDE.Server.Controllers
                     CreatedBy = v.CreatedBy,
                     CreatedAtUtc = v.CreatedAtUtc,
                     HasWebGeometry = !string.IsNullOrEmpty(v.WebGeometryStoragePath),
-                    StreamGeometryUrl = $"/api/client/projects/{projectId}/geometry/{v.Id}"
+                    StreamGeometryUrl = $"/api/client/projects/{projectId}/geometry/{v.Id}",
+                    AllowClientDownload = v.AllowClientDownload,
+                    DownloadUrl = v.AllowClientDownload
+                        ? $"/api/client/projects/{projectId}/versions/{v.Id}/download"
+                        : string.Empty
                 }).ToList();
 
                 manifest.Models.Add(new ClientModelItemDto
@@ -534,6 +538,94 @@ namespace RevitCDE.Server.Controllers
             }
 
             return Ok(manifest);
+        }
+
+        /// <summary>
+        /// Descarga de archivo .rvt desde el Portal Web: SOLO permitida si el Administrador habilitó
+        /// explícitamente AllowClientDownload en esa versión específica.
+        /// </summary>
+        [HttpGet("api/client/projects/{projectId}/versions/{versionId}/download")]
+        public async Task<IActionResult> DownloadClientVersion(
+            string projectId,
+            string versionId,
+            [FromQuery] string? token = null)
+        {
+            if (!string.IsNullOrWhiteSpace(token) && !Request.Headers.ContainsKey("X-Client-Token"))
+            {
+                Request.Headers["X-Client-Token"] = token;
+            }
+
+            var (ok, _, errorResult) = await ValidateClientAccessAsync(projectId);
+            if (!ok) return errorResult!;
+
+            var models = await _repository.GetModelsByProjectIdAsync(projectId);
+            ModelFile? ownerModel = null;
+            ModelVersion? targetVersion = null;
+            foreach (var m in models)
+            {
+                var v = m.Versions.FirstOrDefault(x => x.Id == versionId);
+                if (v != null)
+                {
+                    ownerModel = m;
+                    targetVersion = v;
+                    break;
+                }
+            }
+
+            if (targetVersion == null || ownerModel == null)
+                return NotFound("Versión no encontrada en este proyecto.");
+
+            if (!targetVersion.AllowClientDownload)
+                return StatusCode(403, "La descarga de esta versión no está habilitada por el Administrador.");
+
+            if (string.IsNullOrEmpty(targetVersion.StoragePath) || !await _storageService.FileExistsAsync(targetVersion.StoragePath))
+                return NotFound("El archivo .rvt no se encuentra disponible en el almacenamiento.");
+
+            var stream = await _storageService.GetFileStreamAsync(targetVersion.StoragePath);
+            string baseName = Path.GetFileNameWithoutExtension(ownerModel.Name);
+            string ext = Path.GetExtension(ownerModel.Name);
+            string downloadName = $"{baseName}_V{targetVersion.VersionNumber}{ext}";
+            return File(stream, "application/octet-stream", downloadName);
+        }
+
+        /// <summary>
+        /// Habilita o deshabilita la descarga web de una versión específica para todas las cuentas del proyecto.
+        /// Accesible para el Administrador Principal (desde la web) o desde el Plugin de Revit.
+        /// </summary>
+        [HttpPut("api/projects/{projectId}/versions/{versionId}/client-download")]
+        public async Task<IActionResult> SetVersionClientDownload(
+            string projectId,
+            string versionId,
+            [FromBody] SetVersionDownloadRequest req)
+        {
+            var project = await _repository.GetProjectByIdAsync(projectId);
+            if (project == null) return NotFound("Proyecto no encontrado.");
+
+            string token = Request.Headers["X-Client-Token"].FirstOrDefault() ?? string.Empty;
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                if (!_authService.TryValidateToken(token, projectId, out var tokenPayload) || tokenPayload == null)
+                    return Unauthorized("Token inválido o expirado.");
+
+                var users = project.ClientPortal?.Users ?? new List<ProjectUserAccount>();
+                var caller = users.FirstOrDefault(u =>
+                    string.Equals(u.DisplayName, tokenPayload.ViewerName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(u.Username, tokenPayload.ViewerName, StringComparison.OrdinalIgnoreCase));
+                bool isAdmin = caller != null &&
+                    (caller.Role ?? string.Empty).IndexOf("admin", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!isAdmin)
+                    return StatusCode(403, "Solo el Administrador Principal puede habilitar o deshabilitar descargas.");
+            }
+
+            var updated = await _repository.SetVersionClientDownloadAsync(versionId, req?.Allow ?? false);
+            if (updated == null) return NotFound("Versión no encontrada.");
+
+            return Ok(new
+            {
+                versionId = updated.Id,
+                versionNumber = updated.VersionNumber,
+                allowClientDownload = updated.AllowClientDownload
+            });
         }
 
         /// <summary>

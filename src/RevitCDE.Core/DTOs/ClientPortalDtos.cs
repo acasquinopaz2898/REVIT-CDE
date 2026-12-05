@@ -131,6 +131,13 @@ namespace RevitCDE.Core.DTOs
         public DateTime CreatedAtUtc { get; set; }
         public bool HasWebGeometry { get; set; }
         public string StreamGeometryUrl { get; set; } = string.Empty;
+        public bool AllowClientDownload { get; set; }
+        public string DownloadUrl { get; set; } = string.Empty;
+    }
+
+    public class SetVersionDownloadRequest
+    {
+        public bool Allow { get; set; }
     }
 
     public class CreateMeasurementRequest

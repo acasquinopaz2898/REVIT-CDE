@@ -489,10 +489,32 @@ function renderModelsPanel(models) {
         <span class="disc-badge disc-${Math.min(dIdx, 3)}">${discTag}</span>
       </div>
       <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(m.commitMessage || 'Avance publicado')}</div>
-      <select class="select-ctrl" style="padding:6px 9px; font-size:11.5px;" data-model-ver="${m.modelId}">
-        ${verOptions}
-      </select>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <select class="select-ctrl" style="padding:6px 9px; font-size:11.5px; flex:1;" data-model-ver="${m.modelId}">
+          ${verOptions}
+        </select>
+        <button type="button" class="btn btn-primary btn-sm" data-model-dl="${m.modelId}" style="display:none; white-space:nowrap; padding:6px 10px;" title="Descargar archivo .rvt de esta versión">
+          ⬇ .rvt
+        </button>
+      </div>
     `;
+
+    const dlBtn = card.querySelector(`[data-model-dl="${m.modelId}"]`);
+    const updateDownloadBtn = (verId) => {
+      const vObj = (m.versions || []).find((x) => x.id === verId);
+      if (vObj && vObj.allowClientDownload && vObj.downloadUrl) {
+        dlBtn.style.display = 'inline-flex';
+        dlBtn.onclick = () => {
+          logUserAction('Descarga .rvt', `Descargó ${m.modelName} V${vObj.versionNumber}`);
+          window.location.href = `${vObj.downloadUrl}?token=${encodeURIComponent(clientToken)}`;
+        };
+      } else {
+        dlBtn.style.display = 'none';
+        dlBtn.onclick = null;
+      }
+    };
+    const firstVer = (m.versions || [])[0];
+    if (firstVer) updateDownloadBtn(firstVer.id);
 
     card.querySelector(`[data-model-vis="${m.modelId}"]`).addEventListener('change', (e) => {
       viewer.setModelVisibility(m.modelId, e.target.checked);
@@ -500,6 +522,7 @@ function renderModelsPanel(models) {
 
     card.querySelector(`[data-model-ver="${m.modelId}"]`).addEventListener('change', async (e) => {
       const verId = e.target.value;
+      updateDownloadBtn(verId);
       const vObj = (m.versions || []).find((x) => x.id === verId);
       if (!vObj) return;
       showToast(`Cargando ${m.modelName} V${vObj.versionNumber}...`);
@@ -1611,9 +1634,65 @@ function switchAdminModalTab(tabKey) {
   });
   const usersPane = document.getElementById('admin-pane-users');
   const logsPane = document.getElementById('admin-pane-logs');
+  const dlPane = document.getElementById('admin-pane-downloads');
   if (usersPane) usersPane.style.display = tabKey === 'users' ? 'flex' : 'none';
   if (logsPane) logsPane.style.display = tabKey === 'logs' ? 'flex' : 'none';
+  if (dlPane) dlPane.style.display = tabKey === 'downloads' ? 'flex' : 'none';
   if (tabKey === 'logs') loadActivityLogs();
+  if (tabKey === 'downloads') renderAdminDownloadsTable();
+}
+
+function renderAdminDownloadsTable() {
+  const tbody = document.getElementById('admin-downloads-tbody');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+
+  const models = (manifest && manifest.models) || [];
+  if (models.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:var(--text-muted); padding:16px;">No hay modelos publicados.</td></tr>';
+    return;
+  }
+
+  models.forEach((m) => {
+    (m.versions || []).forEach((v, idx) => {
+      const d = new Date(v.createdAtUtc).toLocaleDateString('es-PE');
+      const tr = document.createElement('tr');
+      const isAllowed = !!v.allowClientDownload;
+      tr.innerHTML = `
+        <td><strong>${escapeHtml(m.modelName)}</strong></td>
+        <td><span class="badge st-InReview">V${v.versionNumber}${idx === 0 ? ' (Última)' : ''}</span></td>
+        <td style="font-size:11.5px; color:var(--text-muted);">${escapeHtml(v.commitMessage || '-')} · ${d}</td>
+        <td style="text-align:right;">
+          <button type="button" class="btn btn-sm ${isAllowed ? 'btn-primary' : ''}" data-toggle-dl="${v.id}">
+            ${isAllowed ? '✅ Habilitada (Desactivar)' : '🔒 Bloqueada (Habilitar)'}
+          </button>
+        </td>
+      `;
+      const btn = tr.querySelector(`[data-toggle-dl="${v.id}"]`);
+      btn.addEventListener('click', async () => {
+        const nextAllow = !v.allowClientDownload;
+        try {
+          const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/versions/${encodeURIComponent(v.id)}/client-download`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', 'X-Client-Token': clientToken || '' },
+            body: JSON.stringify({ allow: nextAllow })
+          });
+          if (!res.ok) {
+            showToast('No se pudo actualizar el permiso de descarga.');
+            return;
+          }
+          v.allowClientDownload = nextAllow;
+          v.downloadUrl = nextAllow ? `/api/client/projects/${projectId}/versions/${v.id}/download` : '';
+          renderAdminDownloadsTable();
+          renderModelsPanel(manifest.models || []);
+          showToast(`${m.modelName} V${v.versionNumber}: descarga ${nextAllow ? 'HABILITADA' : 'DESACTIVADA'} para todas las cuentas.`);
+        } catch {
+          showToast('Error de red al actualizar permiso.');
+        }
+      });
+      tbody.appendChild(tr);
+    });
+  });
 }
 
 document.querySelectorAll('#admin-modal-tabs .seg-btn').forEach((btn) => {

@@ -49,5 +49,10 @@ namespace RevitCDE.Core.Models
         /// Estado ISO 19650 (Shared, Published, Archived).
         /// </summary>
         public VersionState State { get; set; } = VersionState.Shared;
+
+        /// <summary>
+        /// Si es true, permite descargar el .rvt de esta versión específica desde el Portal Web.
+        /// </summary>
+        public bool AllowClientDownload { get; set; } = false;
     }
 }

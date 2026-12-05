@@ -318,6 +318,24 @@ namespace RevitCDE.Server.Repositories
             }
         }
 
+        public Task<ModelVersion> SetVersionClientDownloadAsync(string versionId, bool allow) =>
+            WithWriteLockAsync(() =>
+            {
+                foreach (var p in _projects)
+                {
+                    foreach (var m in p.Models)
+                    {
+                        var v = m.Versions.FirstOrDefault(x => x.Id == versionId);
+                        if (v != null)
+                        {
+                            v.AllowClientDownload = allow;
+                            return CloneObject(v);
+                        }
+                    }
+                }
+                return null!;
+            });
+
         public async Task<ModelVersion> AddVersionAsync(string modelId, ModelVersion version)
         {
             await _lock.WaitAsync();

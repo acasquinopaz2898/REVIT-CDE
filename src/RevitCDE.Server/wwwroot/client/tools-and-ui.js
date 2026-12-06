@@ -1867,7 +1867,10 @@ async function loadActivityLogs() {
 
   try {
     const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/activity-logs`, {
-      headers: { 'X-Client-Token': clientToken || '' }
+      headers: {
+        'X-Client-Token': clientToken || '',
+        'X-Internal-Hub': isInternalFederation ? 'true' : 'false'
+      }
     });
     if (!res.ok) {
       tbody.innerHTML = '<tr><td colspan="6" style="color:var(--danger); text-align:center; padding:14px;">Acceso restringido: solo el Administrador Principal puede consultar este registro.</td></tr>';

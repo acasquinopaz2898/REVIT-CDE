@@ -461,21 +461,26 @@ namespace RevitCDE.Server.Controllers
             if (project == null) return NotFound("Proyecto no encontrado.");
 
             string token = Request.Headers["X-Client-Token"].FirstOrDefault() ?? string.Empty;
-            if (!_authService.TryValidateToken(token, projectId, out var tokenPayload) || tokenPayload == null)
-                return Unauthorized("Token de sesión inválido o expirado.");
+            bool isInternalHub = string.Equals(Request.Headers["X-Internal-Hub"].FirstOrDefault(), "true", StringComparison.OrdinalIgnoreCase);
 
-            string viewerName = tokenPayload.ViewerName ?? string.Empty;
+            if (!isInternalHub)
+            {
+                if (!_authService.TryValidateToken(token, projectId, out var tokenPayload) || tokenPayload == null)
+                    return Unauthorized("Token de sesión inválido o expirado.");
 
-            var users = project.ClientPortal?.Users ?? new List<ProjectUserAccount>();
-            var caller = users.FirstOrDefault(u =>
-                string.Equals(u.DisplayName, viewerName, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(u.Username, viewerName, StringComparison.OrdinalIgnoreCase));
+                string viewerName = tokenPayload.ViewerName ?? string.Empty;
 
-            bool isAdmin = caller != null &&
-                (caller.Role ?? string.Empty).IndexOf("admin", StringComparison.OrdinalIgnoreCase) >= 0;
+                var users = project.ClientPortal?.Users ?? new List<ProjectUserAccount>();
+                var caller = users.FirstOrDefault(u =>
+                    string.Equals(u.DisplayName, viewerName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(u.Username, viewerName, StringComparison.OrdinalIgnoreCase));
 
-            if (!isAdmin)
-                return StatusCode(403, "Acceso denegado: el registro de actividad es exclusivo para el Administrador Principal.");
+                bool isAdmin = caller != null &&
+                    (caller.Role ?? string.Empty).IndexOf("admin", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                if (!isAdmin)
+                    return StatusCode(403, "Acceso denegado: el registro de actividad es exclusivo para el Administrador Principal.");
+            }
 
             var logs = await _repository.GetActivityLogsAsync(projectId);
             return Ok(logs);

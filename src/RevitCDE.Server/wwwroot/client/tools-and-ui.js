@@ -4,6 +4,7 @@ import { BimClientViewerEngine } from './viewer-engine.js?v=20261202_v12';
 // ================= STATE =================
 const params = new URLSearchParams(window.location.search);
 let projectId = params.get('projectId') || '';
+const isInternalFederation = window.location.pathname.toLowerCase().includes('federation.html') || params.get('mode') === 'internal';
 let clientToken = '';
 let viewerName = 'Cliente';
 let portalInfo = null;
@@ -196,6 +197,18 @@ async function bootstrap() {
     const info = await infoRes.json();
     applyPortalBranding(info);
 
+    if (isInternalFederation) {
+      viewerName = 'Administrador Principal (Interno)';
+      userRole = 'Administrador Principal';
+      currentUsername = 'admin-interno';
+      document.title = `${info.projectName} — Visor Federado Interno`;
+      const subEl = document.getElementById('header-project-sub');
+      if (subEl) subEl.textContent = 'Entorno Interno · Todas las Versiones + Control de Publicación';
+      updateUserProfileUI(viewerName, userRole);
+      await tryEnterInternalFederation();
+      return;
+    }
+
     // Actualizar barra de direcciones a la URL limpia con el nombre del proyecto (/p/nombre-del-proyecto)
     if (info.slug && window.location.pathname !== `/p/${info.slug}`) {
       window.history.replaceState({}, '', `/p/${encodeURIComponent(info.slug)}`);
@@ -350,6 +363,61 @@ async function handleLoginSubmit() {
   }
 }
 
+async function tryEnterInternalFederation() {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/federation-manifest`);
+  if (!res.ok) {
+    showLoginError('No se pudo cargar el manifiesto federado interno.');
+    return false;
+  }
+
+  const raw = await res.json();
+  manifest = {
+    projectId: raw.projectId,
+    projectName: raw.projectName,
+    models: (raw.models || []).map((m) => {
+      const vers = (m.versions || []).map((v) => ({
+        id: v.id,
+        versionNumber: v.versionNumber,
+        commitMessage: v.commitMessage,
+        createdBy: v.createdBy,
+        createdAtUtc: v.createdAtUtc,
+        hasWebGeometry: v.hasWebGeometry,
+        streamGeometryUrl: `/api/versions/${v.id}/geometry`,
+        isPublishedToClient: !!v.isPublishedToClient,
+        allowClientDownload: !!v.allowClientDownload,
+        downloadUrl: `/api/versions/${v.id}/download`
+      }));
+      const first = vers[0];
+      return {
+        modelId: m.modelId,
+        modelName: m.modelName,
+        discipline: m.discipline,
+        versionNumber: first ? first.versionNumber : 1,
+        activeVersionId: first ? first.id : '',
+        streamGeometryUrl: first ? first.streamGeometryUrl : '',
+        commitMessage: first ? first.commitMessage : '',
+        versions: vers
+      };
+    })
+  };
+
+  document.getElementById('login-gate').classList.add('hidden');
+  updateUserProfileUI(viewerName, userRole);
+
+  if (!viewer) {
+    initViewerEngine();
+    bindUiControls();
+    if (portalInfo && portalInfo.theme && portalInfo.theme.isCustomFromLogo) {
+      viewer.setBrandAccentColor(portalInfo.theme.primaryColor);
+    }
+  }
+
+  renderModelsPanel(manifest.models || []);
+  await loadAllModelsIntoViewer(manifest.models || []);
+  await Promise.all([loadMeasurements(), loadIssues()]);
+  return true;
+}
+
 async function tryEnterPortal() {
   const res = await fetch(`/api/client/projects/${encodeURIComponent(projectId)}/manifest`, {
     headers: { 'X-Client-Token': clientToken }
@@ -497,20 +565,67 @@ function renderModelsPanel(models) {
           ⬇ .rvt
         </button>
       </div>
+      ${isInternalFederation ? `
+      <div style="display:flex; gap:6px; margin-top:6px;">
+        <button type="button" class="btn btn-sm" data-model-pub="${m.modelId}" style="flex:1; font-size:10.5px; padding:5px 7px;" title="Autorizar o retirar esta versión en el Portal del Cliente">
+          🌐 Publicar en Cliente
+        </button>
+        <button type="button" class="btn btn-sm" data-model-pubdl="${m.modelId}" style="font-size:10.5px; padding:5px 8px;" title="Permitir o bloquear descarga .rvt en la web">
+          📥 .rvt Web
+        </button>
+      </div>` : ''}
     `;
 
     const dlBtn = card.querySelector(`[data-model-dl="${m.modelId}"]`);
+    const pubBtn = card.querySelector(`[data-model-pub="${m.modelId}"]`);
+    const pubDlBtn = card.querySelector(`[data-model-pubdl="${m.modelId}"]`);
     const updateDownloadBtn = (verId) => {
       const vObj = (m.versions || []).find((x) => x.id === verId);
-      if (vObj && vObj.allowClientDownload && vObj.downloadUrl) {
+      if (vObj && (isInternalFederation || (vObj.allowClientDownload && vObj.downloadUrl))) {
         dlBtn.style.display = 'inline-flex';
         dlBtn.onclick = () => {
           logUserAction('Descarga .rvt', `Descargó ${m.modelName} V${vObj.versionNumber}`);
-          window.location.href = `${vObj.downloadUrl}?token=${encodeURIComponent(clientToken)}`;
+          window.location.href = isInternalFederation
+            ? vObj.downloadUrl
+            : `${vObj.downloadUrl}?token=${encodeURIComponent(clientToken)}`;
         };
       } else {
         dlBtn.style.display = 'none';
         dlBtn.onclick = null;
+      }
+
+      if (isInternalFederation && pubBtn && pubDlBtn && vObj) {
+        pubBtn.textContent = vObj.isPublishedToClient ? '✅ En Cliente (Retirar)' : '🌐 Publicar en Cliente';
+        pubBtn.classList.toggle('btn-primary', !!vObj.isPublishedToClient);
+        pubBtn.onclick = async () => {
+          const nextPub = !vObj.isPublishedToClient;
+          const r = await fetch(`/api/projects/${encodeURIComponent(projectId)}/versions/${encodeURIComponent(vObj.id)}/publish-client`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ publish: nextPub })
+          });
+          if (r.ok) {
+            vObj.isPublishedToClient = nextPub;
+            updateDownloadBtn(vObj.id);
+            showToast(`${m.modelName} V${vObj.versionNumber}: ${nextPub ? 'PUBLICADA al Cliente' : 'RETIRADA a trabajo interno'}.`);
+          }
+        };
+
+        pubDlBtn.textContent = vObj.allowClientDownload ? '🔓 .rvt Web' : '🔒 .rvt Web';
+        pubDlBtn.classList.toggle('btn-primary', !!vObj.allowClientDownload);
+        pubDlBtn.onclick = async () => {
+          const nextAllow = !vObj.allowClientDownload;
+          const r = await fetch(`/api/projects/${encodeURIComponent(projectId)}/versions/${encodeURIComponent(vObj.id)}/client-download`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ allow: nextAllow })
+          });
+          if (r.ok) {
+            vObj.allowClientDownload = nextAllow;
+            updateDownloadBtn(vObj.id);
+            showToast(`${m.modelName} V${vObj.versionNumber}: descarga web ${nextAllow ? 'HABILITADA' : 'BLOQUEADA'}.`);
+          }
+        };
       }
     };
     const firstVer = (m.versions || [])[0];

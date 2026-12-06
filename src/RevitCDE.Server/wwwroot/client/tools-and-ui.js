@@ -201,10 +201,15 @@ async function bootstrap() {
       viewerName = 'Administrador Principal (Interno)';
       userRole = 'Administrador Principal';
       currentUsername = 'admin-interno';
-      document.title = `${info.projectName} — Visor Federado Interno`;
+      document.title = `OpenBIM CDE Hub — ${info.projectName}`;
+      const hImg = document.getElementById('header-logo-img');
+      const hBadge = document.getElementById('header-brand-fallback');
+      if (hImg) hImg.style.display = 'none';
+      if (hBadge) hBadge.style.display = 'flex';
       const subEl = document.getElementById('header-project-sub');
-      if (subEl) subEl.textContent = 'Entorno Interno · Todas las Versiones + Control de Publicación';
+      if (subEl) subEl.textContent = 'Hub Multi-Proyecto · Todas las Versiones + Control Cliente';
       updateUserProfileUI(viewerName, userRole);
+      await initHubProjectSelector();
       await tryEnterInternalFederation();
       return;
     }
@@ -363,8 +368,32 @@ async function handleLoginSubmit() {
   }
 }
 
+async function initHubProjectSelector() {
+  const sel = document.getElementById('hub-project-select');
+  if (!sel) return;
+  try {
+    const r = await fetch('/api/projects');
+    if (!r.ok) return;
+    const projs = await r.json();
+    if (!Array.isArray(projs) || projs.length === 0) return;
+
+    sel.innerHTML = '';
+    projs.forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = `${p.name} (${p.code || p.id})`;
+      if (p.id === projectId) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    sel.style.display = 'inline-block';
+    sel.onchange = () => {
+      window.location.href = `/federation.html?projectId=${encodeURIComponent(sel.value)}`;
+    };
+  } catch {}
+}
+
 async function tryEnterInternalFederation() {
-  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/federation-manifest`);
+  const res = await fetch(`/api/federation/${encodeURIComponent(projectId)}`);
   if (!res.ok) {
     showLoginError('No se pudo cargar el manifiesto federado interno.');
     return false;

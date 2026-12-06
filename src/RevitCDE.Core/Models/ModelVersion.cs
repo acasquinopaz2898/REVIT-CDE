@@ -54,5 +54,11 @@ namespace RevitCDE.Core.Models
         /// Si es true, permite descargar el .rvt de esta versión específica desde el Portal Web.
         /// </summary>
         public bool AllowClientDownload { get; set; } = false;
+
+        /// <summary>
+        /// Si es true, esta versión está autorizada y publicada en la plataforma del Cliente.
+        /// Si es false, permanece como versión interna de trabajo (WIP/Shared) oculta al cliente.
+        /// </summary>
+        public bool IsPublishedToClient { get; set; } = false;
     }
 }

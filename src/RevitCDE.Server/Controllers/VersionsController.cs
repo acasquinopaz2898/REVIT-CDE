@@ -40,7 +40,9 @@ namespace RevitCDE.Server.Controllers
                 FileSizeBytes = v.FileSizeBytes,
                 ChecksumSha256 = v.ChecksumSha256,
                 State = v.State,
-                HasWebGeometry = !string.IsNullOrEmpty(v.WebGeometryStoragePath)
+                HasWebGeometry = !string.IsNullOrEmpty(v.WebGeometryStoragePath),
+                IsPublishedToClient = v.IsPublishedToClient,
+                AllowClientDownload = v.AllowClientDownload
             }).ToList();
 
             return Ok(dtos);
@@ -63,7 +65,9 @@ namespace RevitCDE.Server.Controllers
                 FileSizeBytes = v.FileSizeBytes,
                 ChecksumSha256 = v.ChecksumSha256,
                 State = v.State,
-                HasWebGeometry = !string.IsNullOrEmpty(v.WebGeometryStoragePath)
+                HasWebGeometry = !string.IsNullOrEmpty(v.WebGeometryStoragePath),
+                IsPublishedToClient = v.IsPublishedToClient,
+                AllowClientDownload = v.AllowClientDownload
             };
             return Ok(dto);
         }

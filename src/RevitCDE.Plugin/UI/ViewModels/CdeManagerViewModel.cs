@@ -160,6 +160,8 @@ namespace RevitCDE.Plugin.UI.ViewModels
         public RelayCommand UpdatePluginCommand { get; }
         public RelayCommand OpenModelInRevitCommand { get; }
         public RelayCommand OpenSelectedVersionInRevitCommand { get; }
+        public RelayCommand TogglePublishToClientCommand { get; }
+        public RelayCommand ToggleClientDownloadCommand { get; }
 
         #endregion
 
@@ -183,6 +185,8 @@ namespace RevitCDE.Plugin.UI.ViewModels
             UpdatePluginCommand = new RelayCommand(async () => await UpdatePluginFromCdeAsync(), () => !IsBusy);
             OpenModelInRevitCommand = new RelayCommand(async () => await OpenModelDirectlyInRevitAsync(), () => SelectedModel != null && !IsBusy);
             OpenSelectedVersionInRevitCommand = new RelayCommand(async () => await OpenSelectedVersionDirectlyInRevitAsync(), () => SelectedVersion != null && !IsBusy);
+            TogglePublishToClientCommand = new RelayCommand(async () => await TogglePublishSelectedVersionAsync(), () => SelectedProject != null && SelectedVersion != null && !IsBusy);
+            ToggleClientDownloadCommand = new RelayCommand(async () => await ToggleDownloadSelectedVersionAsync(), () => SelectedProject != null && SelectedVersion != null && !IsBusy);
 
             // Refrescar documento activo inicial
             _ = RefreshActiveDocumentInfoAsync();
@@ -802,6 +806,55 @@ namespace RevitCDE.Plugin.UI.ViewModels
             {
                 IsBusy = false;
             }
+        }
+
+        private async Task TogglePublishSelectedVersionAsync()
+        {
+            if (SelectedProject == null || SelectedVersion == null) return;
+            bool nextPublish = !SelectedVersion.IsPublishedToClient;
+            try
+            {
+                IsBusy = true;
+                StatusMessage = nextPublish
+                    ? $"Publicando {SelectedVersion.VersionTag} hacia el Portal del Cliente..."
+                    : $"Retirando {SelectedVersion.VersionTag} del Portal del Cliente...";
+                bool ok = await _apiClient.SetVersionPublishedToClientAsync(SelectedProject.Id, SelectedVersion.Id, nextPublish);
+                if (ok)
+                {
+                    await LoadVersionsForSelectedModelAsync();
+                    StatusMessage = nextPublish
+                        ? $"✅ {SelectedVersion?.VersionTag} publicada en la plataforma del Cliente."
+                        : $"🔒 {SelectedVersion?.VersionTag} retirada a trabajo interno (WIP/Shared).";
+                }
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Error al cambiar publicación: {ex.Message}";
+            }
+            finally { IsBusy = false; }
+        }
+
+        private async Task ToggleDownloadSelectedVersionAsync()
+        {
+            if (SelectedProject == null || SelectedVersion == null) return;
+            bool nextAllow = !SelectedVersion.AllowClientDownload;
+            try
+            {
+                IsBusy = true;
+                bool ok = await _apiClient.SetVersionClientDownloadAsync(SelectedProject.Id, SelectedVersion.Id, nextAllow);
+                if (ok)
+                {
+                    await LoadVersionsForSelectedModelAsync();
+                    StatusMessage = nextAllow
+                        ? $"📥 Descarga .rvt HABILITADA en web para {SelectedVersion?.VersionTag}."
+                        : $"🔒 Descarga .rvt BLOQUEADA en web para {SelectedVersion?.VersionTag}.";
+                }
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Error al cambiar permiso de descarga: {ex.Message}";
+            }
+            finally { IsBusy = false; }
         }
 
         private void OpenWebFederationViewer()

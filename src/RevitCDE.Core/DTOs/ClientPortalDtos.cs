@@ -140,6 +140,11 @@ namespace RevitCDE.Core.DTOs
         public bool Allow { get; set; }
     }
 
+    public class SetVersionPublishRequest
+    {
+        public bool Publish { get; set; }
+    }
+
     public class CreateMeasurementRequest
     {
         public string Label { get; set; } = string.Empty;

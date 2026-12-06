@@ -57,6 +57,8 @@ namespace RevitCDE.Core.DTOs
         public string ChecksumSha256 { get; set; } = string.Empty;
         public VersionState State { get; set; }
         public bool HasWebGeometry { get; set; }
+        public bool IsPublishedToClient { get; set; }
+        public bool AllowClientDownload { get; set; }
     }
 
     public class PluginUpdateInfoDto

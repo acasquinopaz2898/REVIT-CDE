@@ -512,6 +512,19 @@ namespace RevitCDE.Plugin.Services
             var response = await _httpClient.DeleteAsync(url);
             response.EnsureSuccessStatusCode();
         }
+        public async Task<bool> SetVersionPublishedToClientAsync(string projectId, string versionId, bool publish)
+        {
+            var payload = new StringContent(JsonConvert.SerializeObject(new { publish }), Encoding.UTF8, "application/json");
+            var res = await _httpClient.PutAsync($"{BaseUrl}/api/projects/{Uri.EscapeDataString(projectId)}/versions/{Uri.EscapeDataString(versionId)}/publish-client", payload);
+            return res.IsSuccessStatusCode;
+        }
+
+        public async Task<bool> SetVersionClientDownloadAsync(string projectId, string versionId, bool allow)
+        {
+            var payload = new StringContent(JsonConvert.SerializeObject(new { allow }), Encoding.UTF8, "application/json");
+            var res = await _httpClient.PutAsync($"{BaseUrl}/api/projects/{Uri.EscapeDataString(projectId)}/versions/{Uri.EscapeDataString(versionId)}/client-download", payload);
+            return res.IsSuccessStatusCode;
+        }
     }
 
     /// <summary>

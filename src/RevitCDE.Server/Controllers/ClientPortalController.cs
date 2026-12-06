@@ -505,10 +505,18 @@ namespace RevitCDE.Server.Controllers
             foreach (var m in models)
             {
                 var versions = await _repository.GetVersionsByModelIdAsync(m.Id);
-                var latest = versions.OrderByDescending(v => v.VersionNumber).FirstOrDefault();
+                var published = versions.Where(v => v.IsPublishedToClient).OrderByDescending(v => v.VersionNumber).ToList();
+                // Compatibilidad retroactiva: si ninguna versión ha sido marcada aún, mostrar solo la última existente
+                if (published.Count == 0 && versions.Count > 0)
+                {
+                    var fallbackLatest = versions.OrderByDescending(v => v.VersionNumber).First();
+                    published.Add(fallbackLatest);
+                }
+
+                var latest = published.FirstOrDefault();
                 if (latest == null) continue;
 
-                var verSummaries = versions.OrderByDescending(v => v.VersionNumber).Select(v => new ClientVersionSummaryDto
+                var verSummaries = published.Select(v => new ClientVersionSummaryDto
                 {
                     Id = v.Id,
                     VersionNumber = v.VersionNumber,
@@ -625,6 +633,29 @@ namespace RevitCDE.Server.Controllers
                 versionId = updated.Id,
                 versionNumber = updated.VersionNumber,
                 allowClientDownload = updated.AllowClientDownload
+            });
+        }
+
+        /// <summary>
+        /// Autoriza o retira la publicación de una versión interna hacia la plataforma del Cliente.
+        /// </summary>
+        [HttpPut("api/projects/{projectId}/versions/{versionId}/publish-client")]
+        public async Task<IActionResult> SetVersionPublishedToClient(
+            string projectId,
+            string versionId,
+            [FromBody] SetVersionPublishRequest req)
+        {
+            var project = await _repository.GetProjectByIdAsync(projectId);
+            if (project == null) return NotFound("Proyecto no encontrado.");
+
+            var updated = await _repository.SetVersionPublishedToClientAsync(versionId, req?.Publish ?? false);
+            if (updated == null) return NotFound("Versión no encontrada.");
+
+            return Ok(new
+            {
+                versionId = updated.Id,
+                versionNumber = updated.VersionNumber,
+                isPublishedToClient = updated.IsPublishedToClient
             });
         }
 

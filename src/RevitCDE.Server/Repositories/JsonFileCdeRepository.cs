@@ -336,6 +336,25 @@ namespace RevitCDE.Server.Repositories
                 return null!;
             });
 
+        public Task<ModelVersion> SetVersionPublishedToClientAsync(string versionId, bool publish) =>
+            WithWriteLockAsync(() =>
+            {
+                foreach (var p in _projects)
+                {
+                    foreach (var m in p.Models)
+                    {
+                        var v = m.Versions.FirstOrDefault(x => x.Id == versionId);
+                        if (v != null)
+                        {
+                            v.IsPublishedToClient = publish;
+                            v.State = publish ? VersionState.Published : VersionState.Shared;
+                            return CloneObject(v);
+                        }
+                    }
+                }
+                return null!;
+            });
+
         public async Task<ModelVersion> AddVersionAsync(string modelId, ModelVersion version)
         {
             await _lock.WaitAsync();

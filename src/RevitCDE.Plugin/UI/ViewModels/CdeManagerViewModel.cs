@@ -860,7 +860,7 @@ namespace RevitCDE.Plugin.UI.ViewModels
         private void OpenWebFederationViewer()
         {
             if (SelectedProject == null) return;
-            string webUrl = $"{_apiClient.BaseUrl}/federation.html?projectId={SelectedProject.Id}";
+            string webUrl = $"{_apiClient.BaseUrl}/client.html?projectId={Uri.EscapeDataString(SelectedProject.Id)}";
 
             try
             {

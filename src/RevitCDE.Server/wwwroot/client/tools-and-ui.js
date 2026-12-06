@@ -126,7 +126,7 @@ function applyPortalBranding(info) {
   const headerImg = document.getElementById('header-logo-img');
   const headerBadge = document.getElementById('header-brand-fallback');
 
-  if (info.hasLogo && info.logoUrl) {
+  if (info.hasLogo && info.logoUrl && !isInternalFederation) {
     loginImg.crossOrigin = 'anonymous';
     loginImg.onload = () => {
       loginImg.style.display = 'block';
@@ -206,8 +206,10 @@ async function bootstrap() {
       const hBadge = document.getElementById('header-brand-fallback');
       if (hImg) hImg.style.display = 'none';
       if (hBadge) hBadge.style.display = 'flex';
+      const hName = document.getElementById('header-project-name');
+      if (hName) hName.textContent = 'OpenBIM CDE Hub';
       const subEl = document.getElementById('header-project-sub');
-      if (subEl) subEl.textContent = 'Hub Multi-Proyecto · Todas las Versiones + Control Cliente';
+      if (subEl) subEl.textContent = 'Entorno Interno · Multi-Proyecto';
       updateUserProfileUI(viewerName, userRole);
       await initHubProjectSelector();
       await tryEnterInternalFederation();
@@ -411,7 +413,7 @@ async function tryEnterInternalFederation() {
         createdBy: v.createdBy,
         createdAtUtc: v.createdAtUtc,
         hasWebGeometry: v.hasWebGeometry,
-        streamGeometryUrl: `/api/versions/${v.id}/geometry`,
+        streamGeometryUrl: `/api/versions/${v.id}/web-geometry`,
         isPublishedToClient: !!v.isPublishedToClient,
         allowClientDownload: !!v.allowClientDownload,
         downloadUrl: `/api/versions/${v.id}/download`

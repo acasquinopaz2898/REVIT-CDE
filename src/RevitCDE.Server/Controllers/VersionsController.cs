@@ -72,6 +72,22 @@ namespace RevitCDE.Server.Controllers
             return Ok(dto);
         }
 
+        [HttpDelete("api/versions/{versionId}")]
+        public async Task<IActionResult> DeleteVersion(string versionId)
+        {
+            var v = await _repository.GetVersionByIdAsync(versionId);
+            if (v == null) return NotFound($"Versión no encontrada: {versionId}");
+
+            if (!string.IsNullOrEmpty(v.StoragePath))
+                await _storageService.DeleteFileAsync(v.StoragePath);
+
+            if (!string.IsNullOrEmpty(v.WebGeometryStoragePath))
+                await _storageService.DeleteFileAsync(v.WebGeometryStoragePath);
+
+            await _repository.DeleteVersionAsync(versionId);
+            return Ok(new { Deleted = true, VersionId = versionId, v.VersionNumber });
+        }
+
         [HttpPost("api/models/{modelId}/versions/upload")]
         [RequestSizeLimit(1073741824)] // 1 GB límite
         public async Task<ActionResult<UploadVersionResultDto>> UploadVersion(

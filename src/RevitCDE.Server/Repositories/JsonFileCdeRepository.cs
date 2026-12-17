@@ -318,6 +318,25 @@ namespace RevitCDE.Server.Repositories
             }
         }
 
+        public Task<bool> DeleteVersionAsync(string versionId) =>
+            WithWriteLockAsync(() =>
+            {
+                foreach (var p in _projects)
+                {
+                    foreach (var m in p.Models)
+                    {
+                        var v = m.Versions.FirstOrDefault(x => x.Id == versionId);
+                        if (v != null)
+                        {
+                            m.Versions.Remove(v);
+                            m.CurrentVersionNumber = m.Versions.Count > 0 ? m.Versions.Max(x => x.VersionNumber) : 0;
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            });
+
         public Task<ModelVersion> SetVersionClientDownloadAsync(string versionId, bool allow) =>
             WithWriteLockAsync(() =>
             {

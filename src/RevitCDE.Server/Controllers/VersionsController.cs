@@ -222,6 +222,175 @@ namespace RevitCDE.Server.Controllers
             });
         }
 
+        [HttpPost("api/models/{modelId}/versions/upload-chunk")]
+        [RequestSizeLimit(104857600)] // 100 MB por chunk
+        public async Task<IActionResult> UploadVersionChunk(
+            string modelId,
+            [FromForm] string uploadId,
+            [FromForm] string kind,
+            [FromForm] int chunkIndex,
+            IFormFile chunk)
+        {
+            if (string.IsNullOrWhiteSpace(uploadId) || chunk == null || chunk.Length == 0)
+                return BadRequest("Chunk o uploadId inválido.");
+
+            string safeId = Regex.Replace(uploadId, @"[^a-zA-Z0-9_\-]", "");
+            string safeKind = string.Equals(kind, "glb", StringComparison.OrdinalIgnoreCase) ? "glb" : "rvt";
+            string chunkDir = Path.Combine(Path.GetTempPath(), "cde_chunks", safeId);
+            Directory.CreateDirectory(chunkDir);
+
+            string chunkPath = Path.Combine(chunkDir, $"{safeKind}_{chunkIndex:D6}.part");
+            using (var fs = new FileStream(chunkPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                await chunk.CopyToAsync(fs);
+            }
+            return Ok(new { Received = true, ChunkIndex = chunkIndex, Kind = safeKind });
+        }
+
+        [HttpPost("api/models/{modelId}/versions/commit-chunks")]
+        public async Task<ActionResult<UploadVersionResultDto>> CommitVersionChunks(
+            string modelId,
+            [FromForm] string uploadId,
+            [FromForm] string fileName,
+            [FromForm] string commitMessage,
+            [FromForm] string createdBy,
+            [FromForm] string? checksumSha256,
+            [FromForm] bool releaseLock = true)
+        {
+            var model = await _repository.GetModelByIdAsync(modelId);
+            if (model == null) return NotFound($"El modelo con ID {modelId} no existe.");
+
+            if (model.IsLocked && !string.IsNullOrEmpty(model.LockedBy) && model.LockedBy != createdBy)
+            {
+                return Conflict(new UploadVersionResultDto
+                {
+                    Success = false,
+                    Message = $"No se puede subir la versión. El modelo está bloqueado exclusivamente por {model.LockedBy}."
+                });
+            }
+
+            string cleanFileName = Path.GetFileName(fileName ?? model.Name);
+            string fileBase = Regex.Replace(Path.GetFileNameWithoutExtension(cleanFileName), @"[_\-\s]+[vV]\d+$", "");
+            string modelBase = Regex.Replace(Path.GetFileNameWithoutExtension(model.Name), @"[_\-\s]+[vV]\d+$", "");
+            if (!string.Equals(fileBase, modelBase, StringComparison.OrdinalIgnoreCase))
+            {
+                return BadRequest(new UploadVersionResultDto
+                {
+                    Success = false,
+                    Message = $"Bloqueo de Calidad ISO 9001: El archivo '{cleanFileName}' no coincide con '{model.Name}'."
+                });
+            }
+
+            string safeId = Regex.Replace(uploadId ?? string.Empty, @"[^a-zA-Z0-9_\-]", "");
+            string chunkDir = Path.Combine(Path.GetTempPath(), "cde_chunks", safeId);
+            if (!Directory.Exists(chunkDir))
+                return BadRequest("No se encontraron los fragmentos de la subida.");
+
+            string mergedRvt = Path.Combine(chunkDir, "merged.rvt");
+            string mergedGlb = Path.Combine(chunkDir, "merged.glb");
+
+            try
+            {
+                var rvtParts = Directory.GetFiles(chunkDir, "rvt_*.part").OrderBy(p => p).ToArray();
+                if (rvtParts.Length == 0) return BadRequest("No se recibieron fragmentos del archivo principal.");
+
+                using (var outRvt = new FileStream(mergedRvt, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    foreach (var part in rvtParts)
+                    {
+                        using var inPart = new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        await inPart.CopyToAsync(outRvt);
+                    }
+                }
+
+                string calculatedHash;
+                long rvtLength;
+                using (var rvtRead = new FileStream(mergedRvt, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    rvtLength = rvtRead.Length;
+                    using var sha = SHA256.Create();
+                    byte[] hashBytes = sha.ComputeHash(rvtRead);
+                    calculatedHash = BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
+                }
+
+                if (!string.IsNullOrEmpty(checksumSha256) &&
+                    !string.Equals(checksumSha256, calculatedHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    return BadRequest("Falla de integridad: El hash SHA-256 enviado no coincide con los fragmentos ensamblados.");
+                }
+
+                int targetVersionNumber = model.CurrentVersionNumber + 1;
+                string rvtStorageRelative = $"projects/{model.ProjectId}/{model.Id}/v{targetVersionNumber}/{model.Name}";
+
+                using (var rvtRead = new FileStream(mergedRvt, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    await _storageService.SaveFileAsync(rvtStorageRelative, rvtRead);
+                }
+
+                string baseName = Path.GetFileNameWithoutExtension(cleanFileName);
+                string webStorageRelative = $"projects/{model.ProjectId}/{model.Id}/v{targetVersionNumber}/web/{baseName}.glb";
+                bool hasWeb = false;
+
+                var glbParts = Directory.GetFiles(chunkDir, "glb_*.part").OrderBy(p => p).ToArray();
+                if (glbParts.Length > 0)
+                {
+                    using (var outGlb = new FileStream(mergedGlb, FileMode.Create, FileAccess.Write, FileShare.None))
+                    {
+                        foreach (var part in glbParts)
+                        {
+                            using var inPart = new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.Read);
+                            await inPart.CopyToAsync(outGlb);
+                        }
+                    }
+                    using var glbRead = new FileStream(mergedGlb, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    await _storageService.SaveFileAsync(webStorageRelative, glbRead);
+                    hasWeb = true;
+                }
+
+                var newVersion = new ModelVersion
+                {
+                    ModelFileId = modelId,
+                    CommitMessage = string.IsNullOrWhiteSpace(commitMessage) ? $"Actualización v{targetVersionNumber}" : commitMessage,
+                    CreatedBy = string.IsNullOrWhiteSpace(createdBy) ? "Usuario CDE" : createdBy,
+                    FileSizeBytes = rvtLength,
+                    ChecksumSha256 = calculatedHash,
+                    StoragePath = rvtStorageRelative,
+                    WebGeometryStoragePath = hasWeb ? webStorageRelative : string.Empty,
+                    State = VersionState.Shared
+                };
+
+                var added = await _repository.AddVersionAsync(modelId, newVersion);
+                if (releaseLock && model.IsLocked)
+                    await _repository.ReleaseLockAsync(modelId, createdBy);
+
+                return Ok(new UploadVersionResultDto
+                {
+                    Success = true,
+                    Message = $"Versión V{added.VersionNumber} subida y registrada exitosamente.",
+                    NewVersionNumber = added.VersionNumber,
+                    Version = new ModelVersionDto
+                    {
+                        Id = added.Id,
+                        ModelFileId = added.ModelFileId,
+                        VersionNumber = added.VersionNumber,
+                        CommitMessage = added.CommitMessage,
+                        CreatedBy = added.CreatedBy,
+                        CreatedAtUtc = added.CreatedAtUtc,
+                        FileSizeBytes = added.FileSizeBytes,
+                        ChecksumSha256 = added.ChecksumSha256,
+                        State = added.State,
+                        HasWebGeometry = hasWeb,
+                        IsPublishedToClient = added.IsPublishedToClient,
+                        AllowClientDownload = added.AllowClientDownload
+                    }
+                });
+            }
+            finally
+            {
+                try { if (Directory.Exists(chunkDir)) Directory.Delete(chunkDir, true); } catch { }
+            }
+        }
+
         [HttpGet("api/versions/{versionId}/download")]
         public async Task<IActionResult> DownloadRvt(string versionId)
         {

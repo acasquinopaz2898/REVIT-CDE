@@ -641,8 +641,9 @@ namespace RevitCDE.Plugin.UI.ViewModels
 
                 if (_dispatcher != null)
                 {
-                    StatusMessage = "Sincronizando cambios con Revit...";
-                    await _dispatcher.RunAsync(app =>
+                    StatusMessage = "Extrayendo geometría 3D OpenBIM en Revit...";
+                    UploadProgressDetail = "Extrayendo geometría 3D...";
+                    bool okDisp = await _dispatcher.RunAsync(app =>
                     {
                         var d = app.ActiveUIDocument?.Document;
                         if (d != null)
@@ -668,7 +669,18 @@ namespace RevitCDE.Plugin.UI.ViewModels
                                 Debug.WriteLine("[RevitCDE] Advertencia extrayendo geometría: " + exGeom);
                             }
                         }
-                    }, timeoutMs: 120000);
+                    }, timeoutMs: 240000);
+
+                    if (!okDisp && !File.Exists(_tempGlbPath))
+                    {
+                        // Fallback directo si el evento externo demoró
+                        try
+                        {
+                            var d = _uiApp?.ActiveUIDocument?.Document;
+                            if (d != null) OpenBimGeometryExtractor.ExportDocumentToGlb(d, _tempGlbPath);
+                        }
+                        catch { }
+                    }
                     await Task.Delay(200);
                 }
                 else

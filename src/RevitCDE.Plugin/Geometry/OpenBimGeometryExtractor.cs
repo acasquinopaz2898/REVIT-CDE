@@ -126,7 +126,14 @@ namespace RevitCDE.Plugin.Geometry
             var elementsMeta = new List<ElementMeta>();
             var faceSnapshots = new List<FunctionalMeshCore.RawFaceSnapshot>();
 
-            var options = new Options
+            var optionsMedium = new Options
+            {
+                ComputeReferences = false,
+                DetailLevel = ViewDetailLevel.Medium,
+                IncludeNonVisibleObjects = false
+            };
+
+            var optionsFine = new Options
             {
                 ComputeReferences = false,
                 DetailLevel = ViewDetailLevel.Fine,
@@ -150,11 +157,13 @@ namespace RevitCDE.Plugin.Geometry
                 if (catIdVal == (long)BuiltInCategory.OST_Rebar || catIdVal == (long)BuiltInCategory.OST_FabricReinforcement)
                     continue;
 
+                string catGroup = ClassifyCategory(elem.Category);
+                var elemOptions = catGroup == "MEP" ? optionsFine : optionsMedium;
+
                 GeometryElement geomElem = null;
-                try { geomElem = elem.get_Geometry(options); } catch { }
+                try { geomElem = elem.get_Geometry(elemOptions); } catch { }
                 if (geomElem == null) continue;
 
-                string catGroup = ClassifyCategory(elem.Category);
                 ElementId defaultElemMatId = GetElementDefaultMaterialId(doc, elem);
 
                 // Resolver nivel del elemento usando parámetros reales de Revit + fallback por elevación

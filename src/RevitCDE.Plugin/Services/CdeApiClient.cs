@@ -247,7 +247,29 @@ namespace RevitCDE.Plugin.Services
                     sha256Hash = BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
                 }
 
-                // 3. Preparar subida multipart con reporte de progreso
+                long rvtBytes = new FileInfo(tempRvt).Length;
+                long glbBytes = (!string.IsNullOrEmpty(webGlbFilePath) && File.Exists(webGlbFilePath))
+                    ? new FileInfo(webGlbFilePath).Length
+                    : 0;
+                long combinedBytes = rvtBytes + glbBytes;
+
+                // Para archivos mayores a 25 MB usar subida por fragmentos de 15 MB (evita límite 413 / timeouts del proxy de Railway)
+                if (combinedBytes > 25L * 1024 * 1024)
+                {
+                    return await UploadInChunksAsync(
+                        modelId,
+                        Path.GetFileName(rvtFilePath),
+                        tempRvt,
+                        webGlbFilePath,
+                        commitMessage,
+                        createdBy,
+                        sha256Hash,
+                        releaseLock,
+                        combinedBytes,
+                        progress);
+                }
+
+                // 3. Preparar subida multipart directa para archivos pequeños (< 25 MB)
                 string url = $"{BaseUrl}/api/models/{modelId}/versions/upload";
                 using (var content = new MultipartFormDataContent())
                 using (var fileStream = File.OpenRead(tempRvt))
@@ -280,7 +302,7 @@ namespace RevitCDE.Plugin.Services
 
                         if (!response.IsSuccessStatusCode)
                         {
-                            throw new InvalidOperationException($"Error del servidor CDE: {responseBody}");
+                            throw new InvalidOperationException($"Error del servidor CDE ({(int)response.StatusCode} {response.ReasonPhrase}): {responseBody}");
                         }
 
                         return JsonConvert.DeserializeObject<UploadVersionResultDto>(responseBody)!;
@@ -302,6 +324,78 @@ namespace RevitCDE.Plugin.Services
                 }
                 catch { }
             }
+        }
+
+        private async Task<UploadVersionResultDto> UploadInChunksAsync(
+            string modelId,
+            string originalFileName,
+            string tempRvtPath,
+            string? webGlbPath,
+            string commitMessage,
+            string createdBy,
+            string sha256Hash,
+            bool releaseLock,
+            long totalBytes,
+            IProgress<(long uploadedBytes, long totalBytes)>? progress)
+        {
+            const int chunkSize = 15 * 1024 * 1024; // 15 MB por chunk
+            string uploadId = Guid.NewGuid().ToString("N");
+            long uploadedTotal = 0;
+
+            async Task SendFileChunksAsync(string filePath, string kind)
+            {
+                byte[] buffer = new byte[chunkSize];
+                using var fs = File.OpenRead(filePath);
+                int chunkIndex = 0;
+                int bytesRead;
+                while ((bytesRead = await fs.ReadAsync(buffer, 0, buffer.Length)) > 0)
+                {
+                    string chunkUrl = $"{BaseUrl}/api/models/{modelId}/versions/upload-chunk";
+                    using var form = new MultipartFormDataContent();
+                    form.Add(new StringContent(uploadId), "uploadId");
+                    form.Add(new StringContent(kind), "kind");
+                    form.Add(new StringContent(chunkIndex.ToString()), "chunkIndex");
+                    var byteContent = new ByteArrayContent(buffer, 0, bytesRead);
+                    byteContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+                    form.Add(byteContent, "chunk", $"{kind}_{chunkIndex}.part");
+
+                    var resp = await _httpClient.PostAsync(chunkUrl, form);
+                    string body = await resp.Content.ReadAsStringAsync();
+                    if (!resp.IsSuccessStatusCode)
+                    {
+                        throw new InvalidOperationException($"Error subiendo fragmento {chunkIndex + 1} ({(int)resp.StatusCode} {resp.ReasonPhrase}): {body}");
+                    }
+
+                    uploadedTotal += bytesRead;
+                    progress?.Report((uploadedTotal, totalBytes));
+                    chunkIndex++;
+                }
+            }
+
+            await SendFileChunksAsync(tempRvtPath, "rvt");
+
+            if (!string.IsNullOrEmpty(webGlbPath) && File.Exists(webGlbPath))
+            {
+                await SendFileChunksAsync(webGlbPath, "glb");
+            }
+
+            string commitUrl = $"{BaseUrl}/api/models/{modelId}/versions/commit-chunks";
+            using var commitForm = new MultipartFormDataContent();
+            commitForm.Add(new StringContent(uploadId), "uploadId");
+            commitForm.Add(new StringContent(originalFileName), "fileName");
+            commitForm.Add(new StringContent(commitMessage ?? string.Empty), "commitMessage");
+            commitForm.Add(new StringContent(createdBy ?? Environment.UserName), "createdBy");
+            commitForm.Add(new StringContent(sha256Hash), "checksumSha256");
+            commitForm.Add(new StringContent(releaseLock.ToString()), "releaseLock");
+
+            var commitResp = await _httpClient.PostAsync(commitUrl, commitForm);
+            string commitBody = await commitResp.Content.ReadAsStringAsync();
+            if (!commitResp.IsSuccessStatusCode)
+            {
+                throw new InvalidOperationException($"Error confirmando fragmentos ({(int)commitResp.StatusCode} {commitResp.ReasonPhrase}): {commitBody}");
+            }
+
+            return JsonConvert.DeserializeObject<UploadVersionResultDto>(commitBody)!;
         }
 
         public async Task DownloadVersionAsync(string versionId, string destinationFilePath)

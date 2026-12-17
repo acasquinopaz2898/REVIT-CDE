@@ -83,9 +83,15 @@ namespace RevitCDE.Loader
         public static string ResolveTargetDllPath()
         {
             // 1. Ubicación estándar en AppData del usuario (Instalador y Auto-Update)
+#if NET8_0_OR_GREATER
+            string appDataBundle = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "RevitCDE", "bundle", "2025", "RevitCDE.Plugin.dll");
+#else
             string appDataBundle = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 "RevitCDE", "bundle", "RevitCDE.Plugin.dll");
+#endif
             if (File.Exists(appDataBundle)) return appDataBundle;
 
             // 2. Carpeta relativa al Loader (donde se ubica el .addin)

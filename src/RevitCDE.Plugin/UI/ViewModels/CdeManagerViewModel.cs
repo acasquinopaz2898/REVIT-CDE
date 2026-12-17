@@ -193,6 +193,9 @@ namespace RevitCDE.Plugin.UI.ViewModels
 
             // Carga inicial
             _ = LoadProjectsAsync();
+
+            // Verificar actualizaciones disponibles en segundo plano y alertar al usuario
+            _ = CheckForUpdatesSilentlyOnStartupAsync();
         }
 
         public async Task ChangeServerUrlAsync()
@@ -969,6 +972,42 @@ namespace RevitCDE.Plugin.UI.ViewModels
                     IsBusy = false;
                 }
             }
+        }
+
+        private async Task CheckForUpdatesSilentlyOnStartupAsync()
+        {
+            try
+            {
+                await Task.Delay(2500);
+                var updateInfo = await _apiClient.CheckForPluginUpdateAsync();
+                if (updateInfo == null) return;
+
+                string localDll = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                if (string.IsNullOrEmpty(localDll) || !File.Exists(localDll)) return;
+
+                DateTime localBuildUtc = File.GetLastWriteTimeUtc(localDll);
+                if (updateInfo.LastBuildTimeUtc > localBuildUtc.AddMinutes(2))
+                {
+                    await System.Windows.Application.Current.Dispatcher.InvokeAsync(async () =>
+                    {
+                        var res = System.Windows.MessageBox.Show(
+                            $"¡Nueva actualización disponible de OpenBIM CDE!\n\n" +
+                            $"• Versión en servidor: {updateInfo.LatestVersion}\n" +
+                            $"• Publicada: {updateInfo.LastBuildTimeUtc:dd/MM/yyyy HH:mm} UTC\n" +
+                            $"• Novedades: {updateInfo.ReleaseNotes}\n\n" +
+                            $"¿Deseas descargar e instalar esta actualización ahora? (No requiere cerrar Revit).",
+                            "Actualización Disponible — OpenBIM CDE",
+                            MessageBoxButton.YesNo,
+                            MessageBoxImage.Information);
+
+                        if (res == MessageBoxResult.Yes)
+                        {
+                            await UpdatePluginFromCdeAsync();
+                        }
+                    });
+                }
+            }
+            catch { }
         }
 
         public async Task UpdatePluginFromCdeAsync()

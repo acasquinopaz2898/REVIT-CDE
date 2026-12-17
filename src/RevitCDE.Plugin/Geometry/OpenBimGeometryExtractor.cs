@@ -129,7 +129,7 @@ namespace RevitCDE.Plugin.Geometry
             var options = new Options
             {
                 ComputeReferences = false,
-                DetailLevel = ViewDetailLevel.Medium,
+                DetailLevel = ViewDetailLevel.Fine,
                 IncludeNonVisibleObjects = false
             };
 
@@ -669,7 +669,7 @@ namespace RevitCDE.Plugin.Geometry
 
             foreach (GeometryObject geomObj in geomElem)
             {
-                if (geomObj is Solid solid && solid.Faces.Size > 0 && solid.Volume > 1e-4)
+                if (geomObj is Solid solid && solid.Faces.Size > 0 && solid.Volume > 1e-9)
                 {
                     totalTris += ExtractSolid(doc, solid, elem, defaultElemMatId, catGroup, levelName, levelElevMeters, elemIdx, meshContainers, matCache, currentTransform, faceSnapshots);
                 }
@@ -712,7 +712,7 @@ namespace RevitCDE.Plugin.Geometry
             if (geom == null) return false;
             foreach (var obj in geom)
             {
-                if (obj is Solid s && s.Faces.Size > 0 && s.Volume > 1e-4) return true;
+                if (obj is Solid s && s.Faces.Size > 0 && s.Volume > 1e-9) return true;
                 if (obj is GeometryInstance) return true;
             }
             return false;

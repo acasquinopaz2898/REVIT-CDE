@@ -298,8 +298,11 @@ namespace RevitCDE.Server.Controllers
                 {
                     foreach (var part in rvtParts)
                     {
-                        using var inPart = new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.Read);
-                        await inPart.CopyToAsync(outRvt);
+                        using (var inPart = new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.Read))
+                        {
+                            await inPart.CopyToAsync(outRvt);
+                        }
+                        try { System.IO.File.Delete(part); } catch { }
                     }
                 }
 
@@ -326,6 +329,7 @@ namespace RevitCDE.Server.Controllers
                 {
                     await _storageService.SaveFileAsync(rvtStorageRelative, rvtRead);
                 }
+                try { System.IO.File.Delete(mergedRvt); } catch { }
 
                 string baseName = Path.GetFileNameWithoutExtension(cleanFileName);
                 string webStorageRelative = $"projects/{model.ProjectId}/{model.Id}/v{targetVersionNumber}/web/{baseName}.glb";
@@ -338,12 +342,18 @@ namespace RevitCDE.Server.Controllers
                     {
                         foreach (var part in glbParts)
                         {
-                            using var inPart = new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.Read);
-                            await inPart.CopyToAsync(outGlb);
+                            using (var inPart = new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.Read))
+                            {
+                                await inPart.CopyToAsync(outGlb);
+                            }
+                            try { System.IO.File.Delete(part); } catch { }
                         }
                     }
-                    using var glbRead = new FileStream(mergedGlb, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    await _storageService.SaveFileAsync(webStorageRelative, glbRead);
+                    using (var glbRead = new FileStream(mergedGlb, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        await _storageService.SaveFileAsync(webStorageRelative, glbRead);
+                    }
+                    try { System.IO.File.Delete(mergedGlb); } catch { }
                     hasWeb = true;
                 }
 
@@ -385,10 +395,86 @@ namespace RevitCDE.Server.Controllers
                     }
                 });
             }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[CDE-SERVER] Error en CommitVersionChunks: {ex}");
+                return StatusCode(500, $"Error ensamblando o guardando archivos en servidor: {ex.Message}");
+            }
             finally
             {
                 try { if (Directory.Exists(chunkDir)) Directory.Delete(chunkDir, true); } catch { }
             }
+        }
+
+        [HttpPost("api/storage/cleanup-orphans")]
+        public async Task<IActionResult> CleanupOrphanedStorage([FromServices] IConfiguration config)
+        {
+            string rootCfg = config["CdeStorage:RootPath"] ?? "cde_storage";
+            string storageRoot = Path.IsPathRooted(rootCfg) ? rootCfg : Path.Combine(AppContext.BaseDirectory, rootCfg);
+            var projects = await _repository.GetAllProjectsAsync();
+
+            var validPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in projects)
+            {
+                foreach (var m in p.Models ?? new List<ModelFile>())
+                {
+                    foreach (var v in m.Versions ?? new List<ModelVersion>())
+                    {
+                        if (!string.IsNullOrEmpty(v.StoragePath))
+                            validPaths.Add(Path.GetFullPath(Path.Combine(storageRoot, v.StoragePath)));
+                        if (!string.IsNullOrEmpty(v.WebGeometryStoragePath))
+                            validPaths.Add(Path.GetFullPath(Path.Combine(storageRoot, v.WebGeometryStoragePath)));
+                    }
+                }
+            }
+
+            long deletedBytes = 0;
+            int deletedFiles = 0;
+            string projectsDir = Path.Combine(storageRoot, "projects");
+            if (Directory.Exists(projectsDir))
+            {
+                foreach (var file in Directory.GetFiles(projectsDir, "*", SearchOption.AllDirectories))
+                {
+                    string full = Path.GetFullPath(file);
+                    // Preservar branding y capturas de incidencias
+                    if (full.Contains($"{Path.DirectorySeparatorChar}branding{Path.DirectorySeparatorChar}") ||
+                        full.Contains($"{Path.DirectorySeparatorChar}issues{Path.DirectorySeparatorChar}"))
+                    {
+                        continue;
+                    }
+                    if (!validPaths.Contains(full))
+                    {
+                        try
+                        {
+                            deletedBytes += new FileInfo(full).Length;
+                            System.IO.File.Delete(full);
+                            deletedFiles++;
+                        }
+                        catch { }
+                    }
+                }
+            }
+
+            string tmpChunks = Path.Combine(Path.GetTempPath(), "cde_chunks");
+            if (Directory.Exists(tmpChunks))
+            {
+                try { Directory.Delete(tmpChunks, true); } catch { }
+            }
+
+            long freeMb = 0;
+            try
+            {
+                var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(storageRoot)) ?? "/");
+                freeMb = drive.AvailableFreeSpace / (1024 * 1024);
+            }
+            catch { }
+
+            return Ok(new
+            {
+                DeletedFiles = deletedFiles,
+                FreedMb = Math.Round(deletedBytes / (1024.0 * 1024.0), 2),
+                AvailableFreeMb = freeMb
+            });
         }
 
         [HttpGet("api/versions/{versionId}/download")]

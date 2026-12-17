@@ -12,10 +12,12 @@ namespace RevitCDE.Server.Controllers
     public class ModelsController : ControllerBase
     {
         private readonly ICdeRepository _repository;
+        private readonly IStorageService _storageService;
 
-        public ModelsController(ICdeRepository repository)
+        public ModelsController(ICdeRepository repository, IStorageService storageService)
         {
             _repository = repository;
+            _storageService = storageService;
         }
 
         [HttpGet("{id}")]
@@ -102,10 +104,21 @@ namespace RevitCDE.Server.Controllers
             var m = await _repository.GetModelByIdAsync(id);
             if (m == null) return NotFound($"Modelo no encontrado: {id}");
 
+            if (m.Versions != null)
+            {
+                foreach (var v in m.Versions)
+                {
+                    if (!string.IsNullOrEmpty(v.StoragePath))
+                        await _storageService.DeleteFileAsync(v.StoragePath);
+                    if (!string.IsNullOrEmpty(v.WebGeometryStoragePath))
+                        await _storageService.DeleteFileAsync(v.WebGeometryStoragePath);
+                }
+            }
+
             bool success = await _repository.DeleteModelAsync(id);
             if (!success) return BadRequest("No se pudo eliminar el modelo.");
 
-            return Ok(new { Message = $"Modelo '{m.Name}' eliminado satisfactoriamente del CDE." });
+            return Ok(new { Message = $"Modelo '{m.Name}' y sus archivos eliminados satisfactoriamente del CDE." });
         }
     }
 }

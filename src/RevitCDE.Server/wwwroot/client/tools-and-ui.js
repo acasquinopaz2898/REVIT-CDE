@@ -416,7 +416,7 @@ async function tryEnterInternalFederation() {
         streamGeometryUrl: `/api/versions/${v.id}/web-geometry`,
         isPublishedToClient: !!v.isPublishedToClient,
         allowClientDownload: !!v.allowClientDownload,
-        downloadUrl: `/api/versions/${v.id}/download`
+        downloadUrl: v.allowClientDownload ? `/api/versions/${v.id}/download` : ''
       }));
       const first = vers[0];
       return {
@@ -612,7 +612,7 @@ function renderModelsPanel(models) {
     const pubDlBtn = card.querySelector(`[data-model-pubdl="${m.modelId}"]`);
     const updateDownloadBtn = (verId) => {
       const vObj = (m.versions || []).find((x) => x.id === verId);
-      if (vObj && (isInternalFederation || (vObj.allowClientDownload && vObj.downloadUrl))) {
+      if (vObj && vObj.allowClientDownload && vObj.downloadUrl) {
         dlBtn.style.display = 'inline-flex';
         dlBtn.onclick = () => {
           logUserAction('Descarga .rvt', `Descargó ${m.modelName} V${vObj.versionNumber}`);
@@ -648,11 +648,12 @@ function renderModelsPanel(models) {
           const nextAllow = !vObj.allowClientDownload;
           const r = await fetch(`/api/projects/${encodeURIComponent(projectId)}/versions/${encodeURIComponent(vObj.id)}/client-download`, {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-Client-Token': clientToken || '' },
             body: JSON.stringify({ allow: nextAllow })
           });
           if (r.ok) {
             vObj.allowClientDownload = nextAllow;
+            vObj.downloadUrl = nextAllow ? `/api/versions/${vObj.id}/download` : '';
             updateDownloadBtn(vObj.id);
             showToast(`${m.modelName} V${vObj.versionNumber}: descarga web ${nextAllow ? 'HABILITADA' : 'BLOQUEADA'}.`);
           }
@@ -1834,7 +1835,9 @@ function renderAdminDownloadsTable() {
             return;
           }
           v.allowClientDownload = nextAllow;
-          v.downloadUrl = nextAllow ? `/api/client/projects/${projectId}/versions/${v.id}/download` : '';
+          v.downloadUrl = nextAllow
+            ? (isInternalFederation ? `/api/versions/${v.id}/download` : `/api/client/projects/${projectId}/versions/${v.id}/download`)
+            : '';
           renderAdminDownloadsTable();
           renderModelsPanel(manifest.models || []);
           showToast(`${m.modelName} V${v.versionNumber}: descarga ${nextAllow ? 'HABILITADA' : 'DESACTIVADA'} para todas las cuentas.`);

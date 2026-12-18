@@ -961,20 +961,23 @@ namespace RevitCDE.Plugin.UI.ViewModels
         private async Task TogglePublishSelectedVersionAsync()
         {
             if (SelectedProject == null || SelectedVersion == null) return;
+            var targetId = SelectedVersion.Id;
+            var targetTag = SelectedVersion.VersionTag;
             bool nextPublish = !SelectedVersion.IsPublishedToClient;
             try
             {
                 IsBusy = true;
                 StatusMessage = nextPublish
-                    ? $"Publicando {SelectedVersion.VersionTag} hacia el Portal del Cliente..."
-                    : $"Retirando {SelectedVersion.VersionTag} del Portal del Cliente...";
-                bool ok = await _apiClient.SetVersionPublishedToClientAsync(SelectedProject.Id, SelectedVersion.Id, nextPublish);
+                    ? $"Publicando {targetTag} hacia el Portal del Cliente..."
+                    : $"Retirando {targetTag} del Portal del Cliente...";
+                bool ok = await _apiClient.SetVersionPublishedToClientAsync(SelectedProject.Id, targetId, nextPublish);
                 if (ok)
                 {
                     await LoadVersionsForSelectedModelAsync();
+                    SelectedVersion = Versions.FirstOrDefault(v => v.Id == targetId) ?? SelectedVersion;
                     StatusMessage = nextPublish
-                        ? $"✅ {SelectedVersion?.VersionTag} publicada en la plataforma del Cliente."
-                        : $"🔒 {SelectedVersion?.VersionTag} retirada a trabajo interno (WIP/Shared).";
+                        ? $"✅ {targetTag} publicada en la plataforma del Cliente."
+                        : $"🔒 {targetTag} retirada a trabajo interno (WIP/Shared).";
                 }
             }
             catch (Exception ex)
@@ -987,17 +990,20 @@ namespace RevitCDE.Plugin.UI.ViewModels
         private async Task ToggleDownloadSelectedVersionAsync()
         {
             if (SelectedProject == null || SelectedVersion == null) return;
+            var targetId = SelectedVersion.Id;
+            var targetTag = SelectedVersion.VersionTag;
             bool nextAllow = !SelectedVersion.AllowClientDownload;
             try
             {
                 IsBusy = true;
-                bool ok = await _apiClient.SetVersionClientDownloadAsync(SelectedProject.Id, SelectedVersion.Id, nextAllow);
+                bool ok = await _apiClient.SetVersionClientDownloadAsync(SelectedProject.Id, targetId, nextAllow);
                 if (ok)
                 {
                     await LoadVersionsForSelectedModelAsync();
+                    SelectedVersion = Versions.FirstOrDefault(v => v.Id == targetId) ?? SelectedVersion;
                     StatusMessage = nextAllow
-                        ? $"📥 Descarga .rvt HABILITADA en web para {SelectedVersion?.VersionTag}."
-                        : $"🔒 Descarga .rvt BLOQUEADA en web para {SelectedVersion?.VersionTag}.";
+                        ? $"📥 Descarga .rvt HABILITADA en web para {targetTag}."
+                        : $"🔒 Descarga .rvt BLOQUEADA en web para {targetTag}.";
                 }
             }
             catch (Exception ex)

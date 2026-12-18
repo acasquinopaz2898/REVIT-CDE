@@ -97,6 +97,22 @@ namespace RevitCDE.Plugin.Services
             return response.IsSuccessStatusCode;
         }
 
+        public async Task<bool> DeleteVersionAsync(string versionId)
+        {
+            string url = $"{BaseUrl}/api/versions/{versionId}";
+            var response = await _httpClient.DeleteAsync(url);
+            return response.IsSuccessStatusCode;
+        }
+
+        public async Task<PluginStorageUsageDto?> GetStorageUsageAsync()
+        {
+            string url = $"{BaseUrl}/api/storage/usage";
+            var response = await _httpClient.GetAsync(url);
+            if (!response.IsSuccessStatusCode) return null;
+            string json = await response.Content.ReadAsStringAsync();
+            return JsonConvert.DeserializeObject<PluginStorageUsageDto>(json);
+        }
+
         public async Task<ProjectSummaryDto> CreateProjectAsync(string name, string code, string description)
         {
             string url = $"{BaseUrl}/api/projects";
@@ -619,6 +635,15 @@ namespace RevitCDE.Plugin.Services
             var res = await _httpClient.PutAsync($"{BaseUrl}/api/projects/{Uri.EscapeDataString(projectId)}/versions/{Uri.EscapeDataString(versionId)}/client-download", payload);
             return res.IsSuccessStatusCode;
         }
+    }
+
+    public class PluginStorageUsageDto
+    {
+        public long VolumeTotalBytes { get; set; }
+        public long VolumeUsedBytes { get; set; }
+        public long VolumeFreeBytes { get; set; }
+        public long CdeFilesBytes { get; set; }
+        public Dictionary<string, long> ModelUsedBytes { get; set; } = new Dictionary<string, long>();
     }
 
     /// <summary>

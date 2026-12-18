@@ -96,6 +96,7 @@ namespace RevitCDE.Plugin.UI.ViewModels
             {
                 if (SetProperty(ref _selectedModel, value))
                 {
+                    UpdateSelectedModelStorageText();
                     _ = LoadVersionsForSelectedModelAsync();
                 }
             }
@@ -136,6 +137,43 @@ namespace RevitCDE.Plugin.UI.ViewModels
             set => SetProperty(ref _activeDocumentPath, value);
         }
 
+        private PluginStorageUsageDto? _latestStorageUsage = null;
+
+        private string _storageSummaryText = "💾 Espacio CDE: consultando...";
+        public string StorageSummaryText
+        {
+            get => _storageSummaryText;
+            set => SetProperty(ref _storageSummaryText, value);
+        }
+
+        private string _selectedModelStorageText = string.Empty;
+        public string SelectedModelStorageText
+        {
+            get => _selectedModelStorageText;
+            set => SetProperty(ref _selectedModelStorageText, value);
+        }
+
+        private double _storageUsedPercent = 0;
+        public double StorageUsedPercent
+        {
+            get => _storageUsedPercent;
+            set => SetProperty(ref _storageUsedPercent, value);
+        }
+
+        private string _storagePercentText = "0%";
+        public string StoragePercentText
+        {
+            get => _storagePercentText;
+            set => SetProperty(ref _storagePercentText, value);
+        }
+
+        private string _storageBarColor = "#10B981";
+        public string StorageBarColor
+        {
+            get => _storageBarColor;
+            set => SetProperty(ref _storageBarColor, value);
+        }
+
         private string _serverUrl;
         public string ServerUrl
         {
@@ -152,6 +190,7 @@ namespace RevitCDE.Plugin.UI.ViewModels
         public RelayCommand UploadCurrentModelCommand { get; }
         public RelayCommand RegisterActiveModelCommand { get; }
         public RelayCommand DeleteModelCommand { get; }
+        public RelayCommand DeleteVersionCommand { get; }
         public RelayCommand LockModelCommand { get; }
         public RelayCommand UnlockModelCommand { get; }
         public RelayCommand OpenInWebCommand { get; }
@@ -177,6 +216,7 @@ namespace RevitCDE.Plugin.UI.ViewModels
             UploadCurrentModelCommand = new RelayCommand(async () => await UploadCurrentModelAsync(), () => !IsBusy);
             RegisterActiveModelCommand = new RelayCommand(async () => await RegisterActiveModelAsync(), () => !IsBusy && SelectedProject != null);
             DeleteModelCommand = new RelayCommand(async () => await DeleteSelectedModelAsync(), () => SelectedModel != null && !IsBusy);
+            DeleteVersionCommand = new RelayCommand(async () => await DeleteSelectedVersionAsync(), () => SelectedVersion != null && !IsBusy);
             LockModelCommand = new RelayCommand(async () => await LockSelectedModelAsync(), () => SelectedModel != null && !SelectedModel.IsLocked);
             UnlockModelCommand = new RelayCommand(async () => await UnlockSelectedModelAsync(), () => SelectedModel != null && SelectedModel.IsLocked);
             OpenInWebCommand = new RelayCommand(OpenWebFederationViewer);
@@ -264,6 +304,7 @@ namespace RevitCDE.Plugin.UI.ViewModels
                     StatusMessage = $"Modelo '{SelectedModel.Name}' eliminado satisfactoriamente del CDE.";
                     SelectedModel = null;
                     await LoadModelsForSelectedProjectAsync();
+                    await LoadStorageUsageAsync();
                 }
                 else
                 {
@@ -277,6 +318,98 @@ namespace RevitCDE.Plugin.UI.ViewModels
             finally
             {
                 IsBusy = false;
+            }
+        }
+
+        public async Task DeleteSelectedVersionAsync()
+        {
+            if (SelectedVersion == null) return;
+            var target = SelectedVersion;
+            string modelName = SelectedModel?.Name ?? "el modelo";
+            string sizeLabel = target.FileSizeBytes > 0 ? $"{(target.FileSizeBytes / (1024.0 * 1024.0)):F1} MB" : "-";
+
+            var res = MessageBox.Show(
+                $"¿Eliminar la versión {target.VersionTag} ({sizeLabel}) de '{modelName}'?\n\n" +
+                "Esto borrará su archivo .rvt y su geometría 3D web en el servidor CDE para liberar espacio.",
+                "Confirmar Eliminación de Versión",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+
+            if (res != MessageBoxResult.Yes) return;
+
+            try
+            {
+                IsBusy = true;
+                StatusMessage = $"Eliminando versión {target.VersionTag} de '{modelName}'...";
+                bool ok = await _apiClient.DeleteVersionAsync(target.Id);
+                if (ok)
+                {
+                    await LoadVersionsForSelectedModelAsync();
+                    await LoadStorageUsageAsync();
+                    StatusMessage = $"Versión {target.VersionTag} eliminada y espacio liberado en el servidor.";
+                }
+                else
+                {
+                    StatusMessage = $"No se pudo eliminar la versión {target.VersionTag} en el CDE.";
+                    MessageBox.Show("El servidor CDE no pudo eliminar la versión seleccionada.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Error al eliminar versión: {ex.Message}";
+                MessageBox.Show(ex.Message, "Error al eliminar versión", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+        }
+
+        private async Task LoadStorageUsageAsync()
+        {
+            try
+            {
+                var usage = await _apiClient.GetStorageUsageAsync();
+                if (usage == null || usage.VolumeTotalBytes <= 0)
+                {
+                    StorageSummaryText = "💾 Espacio CDE: no disponible";
+                    return;
+                }
+
+                _latestStorageUsage = usage;
+                double totalMb = usage.VolumeTotalBytes / (1024.0 * 1024.0);
+                double usedMb = usage.VolumeUsedBytes / (1024.0 * 1024.0);
+                double freeMb = usage.VolumeFreeBytes / (1024.0 * 1024.0);
+                double pct = Math.Min(100.0, Math.Max(0.0, (usedMb / totalMb) * 100.0));
+
+                StorageUsedPercent = pct;
+                StoragePercentText = $"{pct:F0}%";
+                StorageBarColor = pct >= 90 ? "#EF4444" : (pct >= 70 ? "#F59E0B" : "#10B981");
+                StorageSummaryText = $"💾 Espacio CDE: {usedMb:F1} / {totalMb:F0} MB usados · {freeMb:F1} MB libres";
+                UpdateSelectedModelStorageText();
+            }
+            catch
+            {
+                StorageSummaryText = "💾 Espacio CDE: no disponible";
+            }
+        }
+
+        private void UpdateSelectedModelStorageText()
+        {
+            if (SelectedModel == null || _latestStorageUsage?.ModelUsedBytes == null)
+            {
+                SelectedModelStorageText = string.Empty;
+                return;
+            }
+
+            if (_latestStorageUsage.ModelUsedBytes.TryGetValue(SelectedModel.Id, out long modelBytes) && modelBytes > 0)
+            {
+                double mb = modelBytes / (1024.0 * 1024.0);
+                SelectedModelStorageText = $"📦 {SelectedModel.Name}: {mb:F1} MB";
+            }
+            else
+            {
+                SelectedModelStorageText = $"📦 {SelectedModel.Name}: 0.0 MB";
             }
         }
 
@@ -297,6 +430,7 @@ namespace RevitCDE.Plugin.UI.ViewModels
                 }
 
                 StatusMessage = $"Conectado. {Projects.Count} proyectos disponibles en el CDE.";
+                _ = LoadStorageUsageAsync();
             }
             catch (Exception ex)
             {
@@ -737,9 +871,10 @@ namespace RevitCDE.Plugin.UI.ViewModels
                 StatusMessage = $"¡Éxito! Versión {result.VersionTag} confirmada e inmutable.";
                 CommitNote = string.Empty;
 
-                // Refrescar historial
+                // Refrescar historial y medidor de espacio
                 await LoadModelsForSelectedProjectAsync();
                 await LoadVersionsForSelectedModelAsync();
+                await LoadStorageUsageAsync();
 
                 System.Windows.MessageBox.Show(
                     $"Se ha registrado exitosamente la versión {result.VersionTag} en el CDE.\n\n" +

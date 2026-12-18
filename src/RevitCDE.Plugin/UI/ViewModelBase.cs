@@ -49,4 +49,17 @@ namespace RevitCDE.Plugin.UI
             remove => CommandManager.RequerySuggested -= value;
         }
     }
+
+    public class BytesToMbConverter : System.Windows.Data.IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+        {
+            if (value is long bytes && bytes > 0)
+                return $"{(bytes / (1024.0 * 1024.0)):F1} MB";
+            return "-";
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+            throw new NotSupportedException();
+    }
 }

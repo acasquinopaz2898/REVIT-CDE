@@ -54,6 +54,7 @@ namespace RevitCDE.Core.DTOs
         public string CreatedBy { get; set; } = string.Empty;
         public DateTime CreatedAtUtc { get; set; }
         public long FileSizeBytes { get; set; }
+        public string FileSizeText => FileSizeBytes > 0 ? $"{(FileSizeBytes / (1024.0 * 1024.0)):F1} MB" : "-";
         public string ChecksumSha256 { get; set; } = string.Empty;
         public VersionState State { get; set; }
         public bool HasWebGeometry { get; set; }
@@ -129,5 +130,14 @@ namespace RevitCDE.Core.DTOs
         public string LockedBy { get; set; } = string.Empty;
         public DateTime? LockedAtUtc { get; set; }
         public List<ModelVersionDto> Versions { get; set; } = new List<ModelVersionDto>();
+    }
+
+    public class StorageUsageDto
+    {
+        public long VolumeTotalBytes { get; set; }
+        public long VolumeUsedBytes { get; set; }
+        public long VolumeFreeBytes { get; set; }
+        public long CdeFilesBytes { get; set; }
+        public Dictionary<string, long> ModelUsedBytes { get; set; } = new Dictionary<string, long>();
     }
 }

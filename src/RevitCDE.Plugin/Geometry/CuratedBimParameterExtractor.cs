@@ -32,10 +32,10 @@ namespace RevitCDE.Plugin.Geometry
             "area", "area neta",
             "codigo", "marca de tipo", "type mark", "marca", "mark",
             "antepecho", "altura de antepecho", "sill height",
-            "ubicacion", "ambiente", "habitacion", "location",
+            "ubicacion", "ambiente", "habitacion", "location", "nivel", "level",
             "cantidad", "count",
             "tipo de concreto", "concreto", "dosificacion",
-            "f'c", "fc", "resistencia f'c", "resistencia", "concreto f'c",
+            "f'c", "fc", "f c", "resistencia f'c", "resistencia", "concreto f'c",
             "seccion", "dimensiones",
             "peralte", "b", "h",
             "tipo de aligerado", "volumen efectivo", "volumen de concreto", "volumen", "volume"
@@ -96,7 +96,9 @@ namespace RevitCDE.Plugin.Geometry
             string typeName = elemType?.Name ?? elem.Name ?? string.Empty;
             string familyName = elemType?.FamilyName ?? string.Empty;
             string combinedName = $"{familyName} {typeName}".ToLowerInvariant();
-            string matName = defaultMat?.Name ?? FindParam(instParams, typeParams, "material", "material estructural", "structural material");
+            string explicitMat = FindParam(instParams, typeParams, "material", "material estructural", "structural material");
+            string matName = FirstNonEmpty(explicitMat, defaultMat?.Name);
+            string resolvedLevel = FirstNonEmpty(FindParam(instParams, typeParams, "nivel", "level"), levelName);
 
             bool isStructuralWall = bic == BuiltInCategory.OST_Walls &&
                 (elem.get_Parameter(BuiltInParameter.WALL_STRUCTURAL_SIGNIFICANT)?.AsInteger() == 1 ||
@@ -111,17 +113,17 @@ namespace RevitCDE.Plugin.Geometry
                     Put(props, "Espesor", FirstNonEmpty(FindParam(instParams, typeParams, "espesor", "anchura", "width"), FormatWallThickness(elemType)));
                     Put(props, "Longitud", FirstNonEmpty(FindParam(instParams, typeParams, "longitud", "largo", "length"), FormatBuiltinLength(elem, BuiltInParameter.CURVE_ELEM_LENGTH)));
                     Put(props, "Altura", FirstNonEmpty(FindParam(instParams, typeParams, "altura", "alto", "height"), FormatBuiltinLength(elem, BuiltInParameter.WALL_USER_HEIGHT_PARAM)));
-                    Put(props, "Nivel", levelName);
+                    Put(props, "Nivel", resolvedLevel);
                     Put(props, "Volumen", FirstNonEmpty(FindParam(instParams, typeParams, "volumen", "volume"), FormatBuiltinVolume(elem)));
                     break;
 
                 case BuiltInCategory.OST_Walls:
                     Put(props, "Tipo", FirstNonEmpty(FindParam(instParams, typeParams, "tipo"), typeName));
-                    Put(props, "Material", FirstNonEmpty(matName, FindParam(instParams, typeParams, "material")));
+                    Put(props, "Material", FirstNonEmpty(explicitMat, matName));
                     Put(props, "Espesor", FirstNonEmpty(FindParam(instParams, typeParams, "espesor", "anchura", "width"), FormatWallThickness(elemType)));
                     Put(props, "Longitud", FirstNonEmpty(FindParam(instParams, typeParams, "longitud", "largo", "length"), FormatBuiltinLength(elem, BuiltInParameter.CURVE_ELEM_LENGTH)));
                     Put(props, "Altura", FirstNonEmpty(FindParam(instParams, typeParams, "altura", "alto", "height"), FormatBuiltinLength(elem, BuiltInParameter.WALL_USER_HEIGHT_PARAM)));
-                    Put(props, "Nivel", levelName);
+                    Put(props, "Nivel", resolvedLevel);
                     Put(props, "Área neta", FirstNonEmpty(FindParam(instParams, typeParams, "area neta", "area"), FormatBuiltinArea(elem)));
                     break;
 
@@ -131,7 +133,7 @@ namespace RevitCDE.Plugin.Geometry
                     Put(props, "Material", matName);
                     Put(props, "Ancho", FirstNonEmpty(FindParam(instParams, typeParams, "ancho", "anchura", "width"), FormatLengthParam(elem, elemType, BuiltInParameter.DOOR_WIDTH, BuiltInParameter.FAMILY_WIDTH_PARAM)));
                     Put(props, "Altura", FirstNonEmpty(FindParam(instParams, typeParams, "altura", "alto", "height"), FormatLengthParam(elem, elemType, BuiltInParameter.DOOR_HEIGHT, BuiltInParameter.FAMILY_HEIGHT_PARAM)));
-                    Put(props, "Nivel", levelName);
+                    Put(props, "Nivel", resolvedLevel);
                     Put(props, "Cantidad", FirstNonEmpty(FindParam(instParams, typeParams, "cantidad", "count"), "1"));
                     break;
 
@@ -142,7 +144,7 @@ namespace RevitCDE.Plugin.Geometry
                     Put(props, "Ancho", FirstNonEmpty(FindParam(instParams, typeParams, "ancho", "anchura", "width"), FormatLengthParam(elem, elemType, BuiltInParameter.WINDOW_WIDTH, BuiltInParameter.FAMILY_WIDTH_PARAM)));
                     Put(props, "Altura", FirstNonEmpty(FindParam(instParams, typeParams, "altura", "alto", "height"), FormatLengthParam(elem, elemType, BuiltInParameter.WINDOW_HEIGHT, BuiltInParameter.FAMILY_HEIGHT_PARAM)));
                     Put(props, "Antepecho", FirstNonEmpty(FindParam(instParams, typeParams, "antepecho", "altura de antepecho", "sill height"), FormatBuiltinLength(elem, BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM)));
-                    Put(props, "Nivel", levelName);
+                    Put(props, "Nivel", resolvedLevel);
                     Put(props, "Cantidad", FirstNonEmpty(FindParam(instParams, typeParams, "cantidad", "count"), "1"));
                     break;
 
@@ -153,13 +155,13 @@ namespace RevitCDE.Plugin.Geometry
                     Put(props, "Material", matName);
                     Put(props, "Ancho", FirstNonEmpty(FindParam(instParams, typeParams, "ancho", "anchura", "width"), FormatBuiltinLength(elem, BuiltInParameter.CURTAIN_WALL_PANELS_WIDTH)));
                     Put(props, "Altura", FirstNonEmpty(FindParam(instParams, typeParams, "altura", "alto", "height"), FormatBuiltinLength(elem, BuiltInParameter.CURTAIN_WALL_PANELS_HEIGHT)));
-                    Put(props, "Nivel", levelName);
+                    Put(props, "Nivel", resolvedLevel);
                     Put(props, "Cantidad", FirstNonEmpty(FindParam(instParams, typeParams, "cantidad", "count"), "1"));
                     break;
 
                 case BuiltInCategory.OST_PlumbingFixtures:
                     Put(props, "Tipo", FirstNonEmpty(FindParam(instParams, typeParams, "tipo"), typeName));
-                    Put(props, "Ubicación", FirstNonEmpty(FindParam(instParams, typeParams, "ubicacion", "ambiente", "habitacion", "location"), levelName));
+                    Put(props, "Ubicación", FirstNonEmpty(FindParam(instParams, typeParams, "ubicacion", "ambiente", "habitacion", "location"), resolvedLevel));
                     Put(props, "Cantidad", FirstNonEmpty(FindParam(instParams, typeParams, "cantidad", "count"), "1"));
                     break;
 
@@ -168,38 +170,38 @@ namespace RevitCDE.Plugin.Geometry
                     Put(props, "Material", matName);
                     Put(props, "Altura", FirstNonEmpty(FindParam(instParams, typeParams, "altura", "alto", "height"), FormatLengthParam(elem, elemType, BuiltInParameter.STAIRS_RAILING_HEIGHT)));
                     Put(props, "Longitud", FirstNonEmpty(FindParam(instParams, typeParams, "longitud", "largo", "length"), FormatBuiltinLength(elem, BuiltInParameter.CURVE_ELEM_LENGTH)));
-                    Put(props, "Ubicación", FirstNonEmpty(FindParam(instParams, typeParams, "ubicacion", "location"), levelName));
+                    Put(props, "Ubicación", FirstNonEmpty(FindParam(instParams, typeParams, "ubicacion", "location"), resolvedLevel));
                     break;
 
                 case BuiltInCategory.OST_StructuralFoundation:
                     Put(props, "Código", FirstNonEmpty(FindParam(instParams, typeParams, "codigo", "marca de tipo", "type mark", "marca", "mark"), typeName));
                     Put(props, "Tipo de concreto", FirstNonEmpty(FindParam(instParams, typeParams, "tipo de concreto", "concreto", "dosificacion"), matName));
-                    Put(props, "f'c / Dosificación", FindParam(instParams, typeParams, "f'c", "fc", "resistencia f'c", "resistencia", "dosificacion"));
+                    Put(props, "f'c / Dosificación", FindParam(instParams, typeParams, "f'c", "fc", "f c", "resistencia f'c", "resistencia", "dosificacion"));
                     Put(props, "Sección", FindParam(instParams, typeParams, "seccion", "dimensiones"));
                     Put(props, "Largo / Longitud", FirstNonEmpty(FindParam(instParams, typeParams, "largo", "longitud", "length"), FormatBuiltinLength(elem, BuiltInParameter.STRUCTURAL_FOUNDATION_LENGTH)));
                     Put(props, "Ancho", FirstNonEmpty(FindParam(instParams, typeParams, "ancho", "width"), FormatBuiltinLength(elem, BuiltInParameter.STRUCTURAL_FOUNDATION_WIDTH)));
                     Put(props, "Peralte / Espesor", FirstNonEmpty(FindParam(instParams, typeParams, "peralte", "espesor", "thickness"), FormatBuiltinLength(elem, BuiltInParameter.FLOOR_ATTR_THICKNESS_PARAM)));
-                    Put(props, "Nivel", levelName);
+                    Put(props, "Nivel", resolvedLevel);
                     Put(props, "Volumen", FirstNonEmpty(FindParam(instParams, typeParams, "volumen", "volume"), FormatBuiltinVolume(elem)));
                     break;
 
                 case BuiltInCategory.OST_StructuralColumns:
                 case BuiltInCategory.OST_Columns:
                     Put(props, "Código", FirstNonEmpty(FindParam(instParams, typeParams, "codigo", "marca de tipo", "type mark", "marca", "mark"), typeName));
-                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "resistencia f'c", "resistencia"));
+                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "f c", "resistencia f'c", "resistencia"));
                     Put(props, "Sección", FirstNonEmpty(FindParam(instParams, typeParams, "seccion", "dimensiones"), typeName));
                     Put(props, "Altura", FirstNonEmpty(FindParam(instParams, typeParams, "altura", "alto", "length", "longitud"), FormatBuiltinLength(elem, BuiltInParameter.INSTANCE_LENGTH_PARAM)));
-                    Put(props, "Nivel", levelName);
+                    Put(props, "Nivel", resolvedLevel);
                     Put(props, "Volumen", FirstNonEmpty(FindParam(instParams, typeParams, "volumen", "volume"), FormatBuiltinVolume(elem)));
                     break;
 
                 case BuiltInCategory.OST_StructuralFraming:
                     Put(props, "Código", FirstNonEmpty(FindParam(instParams, typeParams, "codigo", "marca de tipo", "type mark", "marca", "mark"), typeName));
-                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "resistencia f'c", "resistencia"));
+                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "f c", "resistencia f'c", "resistencia"));
                     Put(props, "Ancho", FirstNonEmpty(FindParam(instParams, typeParams, "ancho", "b", "width"), FormatLengthParam(elem, elemType, BuiltInParameter.FAMILY_WIDTH_PARAM)));
                     Put(props, "Peralte", FirstNonEmpty(FindParam(instParams, typeParams, "peralte", "h", "alto", "height"), FormatLengthParam(elem, elemType, BuiltInParameter.FAMILY_HEIGHT_PARAM)));
                     Put(props, "Longitud", FirstNonEmpty(FindParam(instParams, typeParams, "longitud", "largo", "length"), FormatBuiltinLength(elem, BuiltInParameter.INSTANCE_LENGTH_PARAM), FormatBuiltinLength(elem, BuiltInParameter.STRUCTURAL_FRAME_CUT_LENGTH)));
-                    Put(props, "Nivel", levelName);
+                    Put(props, "Nivel", resolvedLevel);
                     Put(props, "Volumen", FirstNonEmpty(FindParam(instParams, typeParams, "volumen", "volume"), FormatBuiltinVolume(elem)));
                     break;
 
@@ -211,9 +213,9 @@ namespace RevitCDE.Plugin.Geometry
                     else
                         Put(props, "Tipo", FirstNonEmpty(FindParam(instParams, typeParams, "tipo"), typeName));
 
-                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "resistencia f'c", "resistencia"));
+                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "f c", "resistencia f'c", "resistencia"));
                     Put(props, "Espesor", FirstNonEmpty(FindParam(instParams, typeParams, "espesor", "thickness"), FormatBuiltinLength(elem, BuiltInParameter.FLOOR_ATTR_THICKNESS_PARAM)));
-                    Put(props, "Nivel", levelName);
+                    Put(props, "Nivel", resolvedLevel);
                     Put(props, "Área", FirstNonEmpty(FindParam(instParams, typeParams, "area"), FormatBuiltinArea(elem)));
                     Put(props, isAligerada ? "Volumen efectivo" : "Volumen",
                         FirstNonEmpty(FindParam(instParams, typeParams, "volumen efectivo", "volumen de concreto", "volumen", "volume"), FormatBuiltinVolume(elem)));
@@ -223,9 +225,9 @@ namespace RevitCDE.Plugin.Geometry
                 case BuiltInCategory.OST_Ramps:
                     Put(props, "Tipo", FirstNonEmpty(FindParam(instParams, typeParams, "tipo"), typeName));
                     Put(props, "Material", matName);
-                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "resistencia f'c", "resistencia"));
+                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "f c", "resistencia f'c", "resistencia"));
                     Put(props, "Dimensiones", FirstNonEmpty(FindParam(instParams, typeParams, "dimensiones", "ancho", "width"), FormatBoundingDims(cachedBbox)));
-                    Put(props, "Nivel", levelName);
+                    Put(props, "Nivel", resolvedLevel);
                     Put(props, "Volumen", FirstNonEmpty(FindParam(instParams, typeParams, "volumen", "volume"), FormatBuiltinVolume(elem)));
                     Put(props, "Cantidad", FirstNonEmpty(FindParam(instParams, typeParams, "cantidad", "count"), "1"));
                     break;
@@ -234,9 +236,9 @@ namespace RevitCDE.Plugin.Geometry
                     // Cisterna, pozo sumidero, bases de equipos, rejillas metálicas (GenericModel / SpecialityEquipment / MechanicalEquipment)
                     Put(props, "Tipo", FirstNonEmpty(FindParam(instParams, typeParams, "tipo"), typeName));
                     Put(props, "Material", matName);
-                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "resistencia f'c", "resistencia"));
+                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "f c", "resistencia f'c", "resistencia"));
                     Put(props, "Dimensiones", FirstNonEmpty(FindParam(instParams, typeParams, "dimensiones"), FormatBoundingDims(cachedBbox)));
-                    Put(props, "Nivel", levelName);
+                    Put(props, "Nivel", resolvedLevel);
                     Put(props, "Volumen", FirstNonEmpty(FindParam(instParams, typeParams, "volumen", "volume"), FormatBuiltinVolume(elem)));
                     break;
             }
@@ -293,14 +295,31 @@ namespace RevitCDE.Plugin.Geometry
         {
             return _normNameCache.GetOrAdd(raw, static r =>
             {
-                string formD = r.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);
+                string formD = r.Trim().Replace('_', ' ').ToLowerInvariant().Normalize(NormalizationForm.FormD);
                 var sb = new StringBuilder(formD.Length);
+                bool prevSpace = false;
                 foreach (char c in formD)
                 {
-                    if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+                    if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark)
+                        continue;
+                    if (char.IsWhiteSpace(c))
+                    {
+                        if (!prevSpace)
+                        {
+                            sb.Append(' ');
+                            prevSpace = true;
+                        }
+                    }
+                    else
+                    {
                         sb.Append(c);
+                        prevSpace = false;
+                    }
                 }
-                return sb.ToString().Normalize(NormalizationForm.FormC);
+                string normalized = sb.ToString().Trim().Normalize(NormalizationForm.FormC);
+                if (normalized.StartsWith("mar220 ", StringComparison.Ordinal))
+                    normalized = normalized.Substring(7).Trim();
+                return normalized;
             });
         }
 

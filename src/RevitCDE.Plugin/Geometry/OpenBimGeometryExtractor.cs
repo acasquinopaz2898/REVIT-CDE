@@ -41,6 +41,8 @@ namespace RevitCDE.Plugin.Geometry
             [JsonProperty("lvlElev")] public double LevelElevation { get; set; }
             [JsonProperty("minY")] public double MinY { get; set; }
             [JsonProperty("maxY")] public double MaxY { get; set; }
+            [JsonProperty("props", NullValueHandling = NullValueHandling.Ignore)]
+            public Dictionary<string, string> Props { get; set; }
         }
 
         public class CategoryMeshData
@@ -185,22 +187,41 @@ namespace RevitCDE.Plugin.Geometry
 
                 string familyName = string.Empty;
                 string typeName = string.Empty;
+                ElementType resolvedType = null;
                 try
                 {
                     ElementId typeId = elem.GetTypeId();
                     if (typeId != null && typeId != ElementId.InvalidElementId)
                     {
-                        if (!typeCache.TryGetValue(typeId.Value, out var et))
+                        if (!typeCache.TryGetValue(typeId.Value, out resolvedType))
                         {
-                            et = doc.GetElement(typeId) as ElementType;
-                            typeCache[typeId.Value] = et;
+                            resolvedType = doc.GetElement(typeId) as ElementType;
+                            typeCache[typeId.Value] = resolvedType;
                         }
-                        if (et != null)
+                        if (resolvedType != null)
                         {
-                            familyName = et.FamilyName ?? string.Empty;
-                            typeName = et.Name ?? string.Empty;
+                            familyName = resolvedType.FamilyName ?? string.Empty;
+                            typeName = resolvedType.Name ?? string.Empty;
                         }
                     }
+                }
+                catch { }
+
+                Material defaultMat = null;
+                if (defaultElemMatId != null && defaultElemMatId != ElementId.InvalidElementId)
+                {
+                    if (!matCache.TryGetValue(defaultElemMatId.Value, out defaultMat))
+                    {
+                        try { defaultMat = doc.GetElement(defaultElemMatId) as Material; } catch { }
+                        matCache[defaultElemMatId.Value] = defaultMat;
+                    }
+                }
+
+                Dictionary<string, string> curatedProps = null;
+                try
+                {
+                    curatedProps = CuratedBimParameterExtractor.Extract(doc, elem, resolvedType, defaultMat, lvlName);
+                    if (curatedProps.Count == 0) curatedProps = null;
                 }
                 catch { }
 
@@ -217,7 +238,8 @@ namespace RevitCDE.Plugin.Geometry
                     LevelName = lvlName,
                     LevelElevation = Math.Round(lvlElevMeters, 3),
                     MinY = minY,
-                    MaxY = maxY
+                    MaxY = maxY,
+                    Props = curatedProps
                 };
 
                 int trianglesAdded = ExtractGeometryElement(

@@ -787,12 +787,18 @@ function renderSelectionBar(items) {
   if (items.length === 1) {
     const m = items[0].meta || {};
     title.textContent = m.name || 'Elemento Seleccionado';
-    props.innerHTML = `
-      <span class="prop-k">Categoría:</span><span class="prop-v">${escapeHtml(m.cat || '-')}</span>
-      <span class="prop-k">Familia / Tipo:</span><span class="prop-v">${escapeHtml([m.fam, m.type].filter(Boolean).join(' · ') || '-')}</span>
-      <span class="prop-k">Nivel:</span><span class="prop-v">${escapeHtml(m.lvl || '-')}</span>
-      <span class="prop-k">Revit ID:</span><span class="prop-v">${escapeHtml(m.id || '-')}</span>
-    `;
+    if (m.props && typeof m.props === 'object' && Object.keys(m.props).length > 0) {
+      props.innerHTML = Object.entries(m.props)
+        .map(([k, v]) => `<span class="prop-k">${escapeHtml(k)}:</span><span class="prop-v">${escapeHtml(v)}</span>`)
+        .join('') + `<span class="prop-k">Revit ID:</span><span class="prop-v">${escapeHtml(m.id || '-')}</span>`;
+    } else {
+      props.innerHTML = `
+        <span class="prop-k">Categoría:</span><span class="prop-v">${escapeHtml(m.cat || '-')}</span>
+        <span class="prop-k">Familia / Tipo:</span><span class="prop-v">${escapeHtml([m.fam, m.type].filter(Boolean).join(' · ') || '-')}</span>
+        <span class="prop-k">Nivel:</span><span class="prop-v">${escapeHtml(m.lvl || '-')}</span>
+        <span class="prop-k">Revit ID:</span><span class="prop-v">${escapeHtml(m.id || '-')}</span>
+      `;
+    }
   } else {
     title.textContent = `${items.length} elementos seleccionados`;
     const cats = [...new Set(items.map((x) => x.meta?.cat).filter(Boolean))];

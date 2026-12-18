@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -11,6 +12,7 @@ namespace RevitCDE.Plugin.Geometry
     /// Extrae ÚNICAMENTE los parámetros principales solicitados por Arquitectura y Estructuras
     /// según la tabla normativa del proyecto, leyendo tanto parámetros compartidos/de proyecto
     /// añadidos al .rvt como parámetros nativos de Revit (instancia y tipo).
+    /// Optimizado con whitelist de claves y caché de tipos/nombres para cero latencia en modelos grandes.
     /// </summary>
     internal static class CuratedBimParameterExtractor
     {
@@ -18,242 +20,302 @@ namespace RevitCDE.Plugin.Geometry
         private const double SqFeetToSqMeters = 0.09290304;
         private const double CuFeetToCuMeters = 0.0283168466;
 
+        private static readonly ConcurrentDictionary<string, string> _normNameCache =
+            new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+
+        private static readonly HashSet<string> _wantedKeys = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "tipo", "material", "material estructural", "structural material",
+            "espesor", "anchura", "ancho", "width", "thickness",
+            "longitud", "largo", "length",
+            "altura", "alto", "height",
+            "area", "area neta",
+            "codigo", "marca de tipo", "type mark", "marca", "mark",
+            "antepecho", "altura de antepecho", "sill height",
+            "ubicacion", "ambiente", "habitacion", "location",
+            "cantidad", "count",
+            "tipo de concreto", "concreto", "dosificacion",
+            "f'c", "fc", "resistencia f'c", "resistencia", "concreto f'c",
+            "seccion", "dimensiones",
+            "peralte", "b", "h",
+            "tipo de aligerado", "volumen efectivo", "volumen de concreto", "volumen", "volume"
+        };
+
+        private static readonly HashSet<long> _supportedCategories = new HashSet<long>
+        {
+            (long)BuiltInCategory.OST_Walls,
+            (long)BuiltInCategory.OST_Doors,
+            (long)BuiltInCategory.OST_Windows,
+            (long)BuiltInCategory.OST_CurtainWallPanels,
+            (long)BuiltInCategory.OST_Curtain_Systems,
+            (long)BuiltInCategory.OST_PlumbingFixtures,
+            (long)BuiltInCategory.OST_StairsRailing,
+            (long)BuiltInCategory.OST_StructuralFoundation,
+            (long)BuiltInCategory.OST_StructuralColumns,
+            (long)BuiltInCategory.OST_Columns,
+            (long)BuiltInCategory.OST_StructuralFraming,
+            (long)BuiltInCategory.OST_Floors,
+            (long)BuiltInCategory.OST_Stairs,
+            (long)BuiltInCategory.OST_Ramps,
+            (long)BuiltInCategory.OST_GenericModel,
+            (long)BuiltInCategory.OST_MechanicalEquipment,
+            (long)BuiltInCategory.OST_SpecialityEquipment
+        };
+
         public static Dictionary<string, string> Extract(
             Document doc,
             Element elem,
             ElementType elemType,
             Material defaultMat,
-            string levelName)
+            string levelName,
+            BoundingBoxXYZ cachedBbox,
+            Dictionary<long, Dictionary<string, string>> typeParamCache)
         {
+            if (elem?.Category == null) return null;
+
+            long bicVal = elem.Category.Id.Value;
+            if (!_supportedCategories.Contains(bicVal)) return null;
+
+            BuiltInCategory bic = (BuiltInCategory)bicVal;
             var props = new Dictionary<string, string>(StringComparer.Ordinal);
-            if (elem?.Category == null) return props;
 
-            // Construir índice normalizado de parámetros de instancia + tipo (O(P))
-            var paramIndex = BuildNormalizedParameterIndex(elem, elemType);
+            // Caché O(1) de parámetros del ElementType + lectura filtrada por whitelist en instancia
+            Dictionary<string, string> typeParams = null;
+            if (elemType != null)
+            {
+                long typeIdVal = elemType.Id.Value;
+                if (typeParamCache == null || !typeParamCache.TryGetValue(typeIdVal, out typeParams))
+                {
+                    typeParams = BuildFilteredParamIndex(elemType.Parameters);
+                    if (typeParamCache != null) typeParamCache[typeIdVal] = typeParams;
+                }
+            }
 
-            BuiltInCategory bic = BuiltInCategory.INVALID;
-            try { bic = (BuiltInCategory)elem.Category.Id.Value; } catch { }
+            var instParams = BuildFilteredParamIndex(elem.Parameters);
 
-            string catName = elem.Category.Name ?? string.Empty;
             string typeName = elemType?.Name ?? elem.Name ?? string.Empty;
             string familyName = elemType?.FamilyName ?? string.Empty;
             string combinedName = $"{familyName} {typeName}".ToLowerInvariant();
-            string matName = defaultMat?.Name ?? FindParam(paramIndex, "material", "material estructural", "structural material");
+            string matName = defaultMat?.Name ?? FindParam(instParams, typeParams, "material", "material estructural", "structural material");
 
             bool isStructuralWall = bic == BuiltInCategory.OST_Walls &&
                 (elem.get_Parameter(BuiltInParameter.WALL_STRUCTURAL_SIGNIFICANT)?.AsInteger() == 1 ||
                  combinedName.Contains("placa") || combinedName.Contains("sostenimiento") || combinedName.Contains("calzadura") ||
-                 !string.IsNullOrEmpty(FindParam(paramIndex, "f'c", "fc", "resistencia")));
+                 !string.IsNullOrEmpty(FindParam(instParams, typeParams, "f'c", "fc", "resistencia")));
 
             switch (bic)
             {
                 case BuiltInCategory.OST_Walls when isStructuralWall && !combinedName.Contains("placa"):
-                    // Muros de sostenimiento y calzaduras
-                    Put(props, "Tipo", FirstNonEmpty(FindParam(paramIndex, "tipo"), typeName));
-                    Put(props, "f'c", FindParam(paramIndex, "f'c", "fc", "resistencia f'c", "resistencia", "concreto f'c"));
-                    Put(props, "Espesor", FirstNonEmpty(FindParam(paramIndex, "espesor", "anchura", "width"), FormatWallThickness(elemType)));
-                    Put(props, "Longitud", FirstNonEmpty(FindParam(paramIndex, "longitud", "largo", "length"), FormatBuiltinLength(elem, BuiltInParameter.CURVE_ELEM_LENGTH)));
-                    Put(props, "Altura", FirstNonEmpty(FindParam(paramIndex, "altura", "alto", "height"), FormatBuiltinLength(elem, BuiltInParameter.WALL_USER_HEIGHT_PARAM)));
+                    Put(props, "Tipo", FirstNonEmpty(FindParam(instParams, typeParams, "tipo"), typeName));
+                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "resistencia f'c", "resistencia", "concreto f'c"));
+                    Put(props, "Espesor", FirstNonEmpty(FindParam(instParams, typeParams, "espesor", "anchura", "width"), FormatWallThickness(elemType)));
+                    Put(props, "Longitud", FirstNonEmpty(FindParam(instParams, typeParams, "longitud", "largo", "length"), FormatBuiltinLength(elem, BuiltInParameter.CURVE_ELEM_LENGTH)));
+                    Put(props, "Altura", FirstNonEmpty(FindParam(instParams, typeParams, "altura", "alto", "height"), FormatBuiltinLength(elem, BuiltInParameter.WALL_USER_HEIGHT_PARAM)));
                     Put(props, "Nivel", levelName);
-                    Put(props, "Volumen", FirstNonEmpty(FindParam(paramIndex, "volumen", "volume"), FormatBuiltinVolume(elem)));
+                    Put(props, "Volumen", FirstNonEmpty(FindParam(instParams, typeParams, "volumen", "volume"), FormatBuiltinVolume(elem)));
                     break;
 
                 case BuiltInCategory.OST_Walls:
-                    // Muros y tabiquería (ARQ)
-                    Put(props, "Tipo", FirstNonEmpty(FindParam(paramIndex, "tipo"), typeName));
-                    Put(props, "Material", FirstNonEmpty(matName, FindParam(paramIndex, "material")));
-                    Put(props, "Espesor", FirstNonEmpty(FindParam(paramIndex, "espesor", "anchura", "width"), FormatWallThickness(elemType)));
-                    Put(props, "Longitud", FirstNonEmpty(FindParam(paramIndex, "longitud", "largo", "length"), FormatBuiltinLength(elem, BuiltInParameter.CURVE_ELEM_LENGTH)));
-                    Put(props, "Altura", FirstNonEmpty(FindParam(paramIndex, "altura", "alto", "height"), FormatBuiltinLength(elem, BuiltInParameter.WALL_USER_HEIGHT_PARAM)));
+                    Put(props, "Tipo", FirstNonEmpty(FindParam(instParams, typeParams, "tipo"), typeName));
+                    Put(props, "Material", FirstNonEmpty(matName, FindParam(instParams, typeParams, "material")));
+                    Put(props, "Espesor", FirstNonEmpty(FindParam(instParams, typeParams, "espesor", "anchura", "width"), FormatWallThickness(elemType)));
+                    Put(props, "Longitud", FirstNonEmpty(FindParam(instParams, typeParams, "longitud", "largo", "length"), FormatBuiltinLength(elem, BuiltInParameter.CURVE_ELEM_LENGTH)));
+                    Put(props, "Altura", FirstNonEmpty(FindParam(instParams, typeParams, "altura", "alto", "height"), FormatBuiltinLength(elem, BuiltInParameter.WALL_USER_HEIGHT_PARAM)));
                     Put(props, "Nivel", levelName);
-                    Put(props, "Área neta", FirstNonEmpty(FindParam(paramIndex, "area neta", "área neta", "area", "área"), FormatBuiltinArea(elem)));
+                    Put(props, "Área neta", FirstNonEmpty(FindParam(instParams, typeParams, "area neta", "area"), FormatBuiltinArea(elem)));
                     break;
 
                 case BuiltInCategory.OST_Doors:
-                    // Puertas / Portones y puertas metálicas
-                    Put(props, "Código", FirstNonEmpty(FindParam(paramIndex, "codigo", "código", "marca de tipo", "type mark", "marca", "mark"), typeName));
-                    Put(props, "Tipo", FirstNonEmpty(FindParam(paramIndex, "tipo"), familyName, typeName));
+                    Put(props, "Código", FirstNonEmpty(FindParam(instParams, typeParams, "codigo", "marca de tipo", "type mark", "marca", "mark"), typeName));
+                    Put(props, "Tipo", FirstNonEmpty(FindParam(instParams, typeParams, "tipo"), familyName, typeName));
                     Put(props, "Material", matName);
-                    Put(props, "Ancho", FirstNonEmpty(FindParam(paramIndex, "ancho", "anchura", "width"), FormatLengthParam(elem, elemType, BuiltInParameter.DOOR_WIDTH, BuiltInParameter.FAMILY_WIDTH_PARAM)));
-                    Put(props, "Altura", FirstNonEmpty(FindParam(paramIndex, "altura", "alto", "height"), FormatLengthParam(elem, elemType, BuiltInParameter.DOOR_HEIGHT, BuiltInParameter.FAMILY_HEIGHT_PARAM)));
+                    Put(props, "Ancho", FirstNonEmpty(FindParam(instParams, typeParams, "ancho", "anchura", "width"), FormatLengthParam(elem, elemType, BuiltInParameter.DOOR_WIDTH, BuiltInParameter.FAMILY_WIDTH_PARAM)));
+                    Put(props, "Altura", FirstNonEmpty(FindParam(instParams, typeParams, "altura", "alto", "height"), FormatLengthParam(elem, elemType, BuiltInParameter.DOOR_HEIGHT, BuiltInParameter.FAMILY_HEIGHT_PARAM)));
                     Put(props, "Nivel", levelName);
-                    Put(props, "Cantidad", FirstNonEmpty(FindParam(paramIndex, "cantidad", "count"), "1"));
+                    Put(props, "Cantidad", FirstNonEmpty(FindParam(instParams, typeParams, "cantidad", "count"), "1"));
                     break;
 
                 case BuiltInCategory.OST_Windows:
-                    // Ventanas
-                    Put(props, "Código", FirstNonEmpty(FindParam(paramIndex, "codigo", "código", "marca de tipo", "type mark", "marca", "mark"), typeName));
-                    Put(props, "Tipo", FirstNonEmpty(FindParam(paramIndex, "tipo"), familyName, typeName));
+                    Put(props, "Código", FirstNonEmpty(FindParam(instParams, typeParams, "codigo", "marca de tipo", "type mark", "marca", "mark"), typeName));
+                    Put(props, "Tipo", FirstNonEmpty(FindParam(instParams, typeParams, "tipo"), familyName, typeName));
                     Put(props, "Material", matName);
-                    Put(props, "Ancho", FirstNonEmpty(FindParam(paramIndex, "ancho", "anchura", "width"), FormatLengthParam(elem, elemType, BuiltInParameter.WINDOW_WIDTH, BuiltInParameter.FAMILY_WIDTH_PARAM)));
-                    Put(props, "Altura", FirstNonEmpty(FindParam(paramIndex, "altura", "alto", "height"), FormatLengthParam(elem, elemType, BuiltInParameter.WINDOW_HEIGHT, BuiltInParameter.FAMILY_HEIGHT_PARAM)));
-                    Put(props, "Antepecho", FirstNonEmpty(FindParam(paramIndex, "antepecho", "altura de antepecho", "sill height"), FormatBuiltinLength(elem, BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM)));
+                    Put(props, "Ancho", FirstNonEmpty(FindParam(instParams, typeParams, "ancho", "anchura", "width"), FormatLengthParam(elem, elemType, BuiltInParameter.WINDOW_WIDTH, BuiltInParameter.FAMILY_WIDTH_PARAM)));
+                    Put(props, "Altura", FirstNonEmpty(FindParam(instParams, typeParams, "altura", "alto", "height"), FormatLengthParam(elem, elemType, BuiltInParameter.WINDOW_HEIGHT, BuiltInParameter.FAMILY_HEIGHT_PARAM)));
+                    Put(props, "Antepecho", FirstNonEmpty(FindParam(instParams, typeParams, "antepecho", "altura de antepecho", "sill height"), FormatBuiltinLength(elem, BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM)));
                     Put(props, "Nivel", levelName);
-                    Put(props, "Cantidad", FirstNonEmpty(FindParam(paramIndex, "cantidad", "count"), "1"));
+                    Put(props, "Cantidad", FirstNonEmpty(FindParam(instParams, typeParams, "cantidad", "count"), "1"));
                     break;
 
                 case BuiltInCategory.OST_CurtainWallPanels:
                 case BuiltInCategory.OST_Curtain_Systems:
-                    // Mamparas
-                    Put(props, "Código", FirstNonEmpty(FindParam(paramIndex, "codigo", "código", "marca de tipo", "type mark", "marca", "mark"), typeName));
-                    Put(props, "Tipo", FirstNonEmpty(FindParam(paramIndex, "tipo"), typeName));
+                    Put(props, "Código", FirstNonEmpty(FindParam(instParams, typeParams, "codigo", "marca de tipo", "type mark", "marca", "mark"), typeName));
+                    Put(props, "Tipo", FirstNonEmpty(FindParam(instParams, typeParams, "tipo"), typeName));
                     Put(props, "Material", matName);
-                    Put(props, "Ancho", FirstNonEmpty(FindParam(paramIndex, "ancho", "anchura", "width"), FormatBuiltinLength(elem, BuiltInParameter.CURTAIN_WALL_PANELS_WIDTH)));
-                    Put(props, "Altura", FirstNonEmpty(FindParam(paramIndex, "altura", "alto", "height"), FormatBuiltinLength(elem, BuiltInParameter.CURTAIN_WALL_PANELS_HEIGHT)));
+                    Put(props, "Ancho", FirstNonEmpty(FindParam(instParams, typeParams, "ancho", "anchura", "width"), FormatBuiltinLength(elem, BuiltInParameter.CURTAIN_WALL_PANELS_WIDTH)));
+                    Put(props, "Altura", FirstNonEmpty(FindParam(instParams, typeParams, "altura", "alto", "height"), FormatBuiltinLength(elem, BuiltInParameter.CURTAIN_WALL_PANELS_HEIGHT)));
                     Put(props, "Nivel", levelName);
-                    Put(props, "Cantidad", FirstNonEmpty(FindParam(paramIndex, "cantidad", "count"), "1"));
+                    Put(props, "Cantidad", FirstNonEmpty(FindParam(instParams, typeParams, "cantidad", "count"), "1"));
                     break;
 
                 case BuiltInCategory.OST_PlumbingFixtures:
-                    // Aparatos sanitarios representados
-                    Put(props, "Tipo", FirstNonEmpty(FindParam(paramIndex, "tipo"), typeName));
-                    Put(props, "Ubicación", FirstNonEmpty(FindParam(paramIndex, "ubicacion", "ubicación", "ambiente", "habitacion", "habitación", "location"), levelName));
-                    Put(props, "Cantidad", FirstNonEmpty(FindParam(paramIndex, "cantidad", "count"), "1"));
+                    Put(props, "Tipo", FirstNonEmpty(FindParam(instParams, typeParams, "tipo"), typeName));
+                    Put(props, "Ubicación", FirstNonEmpty(FindParam(instParams, typeParams, "ubicacion", "ambiente", "habitacion", "location"), levelName));
+                    Put(props, "Cantidad", FirstNonEmpty(FindParam(instParams, typeParams, "cantidad", "count"), "1"));
                     break;
 
                 case BuiltInCategory.OST_StairsRailing:
-                    // Barandas y pasamanos
-                    Put(props, "Tipo", FirstNonEmpty(FindParam(paramIndex, "tipo"), typeName));
+                    Put(props, "Tipo", FirstNonEmpty(FindParam(instParams, typeParams, "tipo"), typeName));
                     Put(props, "Material", matName);
-                    Put(props, "Altura", FirstNonEmpty(FindParam(paramIndex, "altura", "alto", "height"), FormatLengthParam(elem, elemType, BuiltInParameter.STAIRS_RAILING_HEIGHT)));
-                    Put(props, "Longitud", FirstNonEmpty(FindParam(paramIndex, "longitud", "largo", "length"), FormatBuiltinLength(elem, BuiltInParameter.CURVE_ELEM_LENGTH)));
-                    Put(props, "Ubicación", FirstNonEmpty(FindParam(paramIndex, "ubicacion", "ubicación", "location"), levelName));
+                    Put(props, "Altura", FirstNonEmpty(FindParam(instParams, typeParams, "altura", "alto", "height"), FormatLengthParam(elem, elemType, BuiltInParameter.STAIRS_RAILING_HEIGHT)));
+                    Put(props, "Longitud", FirstNonEmpty(FindParam(instParams, typeParams, "longitud", "largo", "length"), FormatBuiltinLength(elem, BuiltInParameter.CURVE_ELEM_LENGTH)));
+                    Put(props, "Ubicación", FirstNonEmpty(FindParam(instParams, typeParams, "ubicacion", "location"), levelName));
                     break;
 
                 case BuiltInCategory.OST_StructuralFoundation:
-                    // Solados, falsas zapatas, zapatas, plateas, cimientos corridos y vigas de cimentación
-                    Put(props, "Código", FirstNonEmpty(FindParam(paramIndex, "codigo", "código", "marca de tipo", "type mark", "marca", "mark"), typeName));
-                    Put(props, "Tipo de concreto", FirstNonEmpty(FindParam(paramIndex, "tipo de concreto", "concreto", "dosificacion", "dosificación"), matName));
-                    Put(props, "f'c / Dosificación", FindParam(paramIndex, "f'c", "fc", "resistencia f'c", "resistencia", "dosificacion", "dosificación"));
-                    Put(props, "Sección", FindParam(paramIndex, "seccion", "sección", "dimensiones"));
-                    Put(props, "Largo / Longitud", FirstNonEmpty(FindParam(paramIndex, "largo", "longitud", "length"), FormatBuiltinLength(elem, BuiltInParameter.STRUCTURAL_FOUNDATION_LENGTH)));
-                    Put(props, "Ancho", FirstNonEmpty(FindParam(paramIndex, "ancho", "width"), FormatBuiltinLength(elem, BuiltInParameter.STRUCTURAL_FOUNDATION_WIDTH)));
-                    Put(props, "Peralte / Espesor", FirstNonEmpty(FindParam(paramIndex, "peralte", "espesor", "thickness"), FormatBuiltinLength(elem, BuiltInParameter.FLOOR_ATTR_THICKNESS_PARAM)));
+                    Put(props, "Código", FirstNonEmpty(FindParam(instParams, typeParams, "codigo", "marca de tipo", "type mark", "marca", "mark"), typeName));
+                    Put(props, "Tipo de concreto", FirstNonEmpty(FindParam(instParams, typeParams, "tipo de concreto", "concreto", "dosificacion"), matName));
+                    Put(props, "f'c / Dosificación", FindParam(instParams, typeParams, "f'c", "fc", "resistencia f'c", "resistencia", "dosificacion"));
+                    Put(props, "Sección", FindParam(instParams, typeParams, "seccion", "dimensiones"));
+                    Put(props, "Largo / Longitud", FirstNonEmpty(FindParam(instParams, typeParams, "largo", "longitud", "length"), FormatBuiltinLength(elem, BuiltInParameter.STRUCTURAL_FOUNDATION_LENGTH)));
+                    Put(props, "Ancho", FirstNonEmpty(FindParam(instParams, typeParams, "ancho", "width"), FormatBuiltinLength(elem, BuiltInParameter.STRUCTURAL_FOUNDATION_WIDTH)));
+                    Put(props, "Peralte / Espesor", FirstNonEmpty(FindParam(instParams, typeParams, "peralte", "espesor", "thickness"), FormatBuiltinLength(elem, BuiltInParameter.FLOOR_ATTR_THICKNESS_PARAM)));
                     Put(props, "Nivel", levelName);
-                    Put(props, "Volumen", FirstNonEmpty(FindParam(paramIndex, "volumen", "volume"), FormatBuiltinVolume(elem)));
+                    Put(props, "Volumen", FirstNonEmpty(FindParam(instParams, typeParams, "volumen", "volume"), FormatBuiltinVolume(elem)));
                     break;
 
                 case BuiltInCategory.OST_StructuralColumns:
                 case BuiltInCategory.OST_Columns:
-                    // Columnas y placas
-                    Put(props, "Código", FirstNonEmpty(FindParam(paramIndex, "codigo", "código", "marca de tipo", "type mark", "marca", "mark"), typeName));
-                    Put(props, "f'c", FindParam(paramIndex, "f'c", "fc", "resistencia f'c", "resistencia"));
-                    Put(props, "Sección", FirstNonEmpty(FindParam(paramIndex, "seccion", "sección", "dimensiones"), typeName));
-                    Put(props, "Altura", FirstNonEmpty(FindParam(paramIndex, "altura", "alto", "length", "longitud"), FormatBuiltinLength(elem, BuiltInParameter.INSTANCE_LENGTH_PARAM)));
+                    Put(props, "Código", FirstNonEmpty(FindParam(instParams, typeParams, "codigo", "marca de tipo", "type mark", "marca", "mark"), typeName));
+                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "resistencia f'c", "resistencia"));
+                    Put(props, "Sección", FirstNonEmpty(FindParam(instParams, typeParams, "seccion", "dimensiones"), typeName));
+                    Put(props, "Altura", FirstNonEmpty(FindParam(instParams, typeParams, "altura", "alto", "length", "longitud"), FormatBuiltinLength(elem, BuiltInParameter.INSTANCE_LENGTH_PARAM)));
                     Put(props, "Nivel", levelName);
-                    Put(props, "Volumen", FirstNonEmpty(FindParam(paramIndex, "volumen", "volume"), FormatBuiltinVolume(elem)));
+                    Put(props, "Volumen", FirstNonEmpty(FindParam(instParams, typeParams, "volumen", "volume"), FormatBuiltinVolume(elem)));
                     break;
 
                 case BuiltInCategory.OST_StructuralFraming:
-                    // Vigas
-                    Put(props, "Código", FirstNonEmpty(FindParam(paramIndex, "codigo", "código", "marca de tipo", "type mark", "marca", "mark"), typeName));
-                    Put(props, "f'c", FindParam(paramIndex, "f'c", "fc", "resistencia f'c", "resistencia"));
-                    Put(props, "Ancho", FirstNonEmpty(FindParam(paramIndex, "ancho", "b", "width"), FormatLengthParam(elem, elemType, BuiltInParameter.FAMILY_WIDTH_PARAM)));
-                    Put(props, "Peralte", FirstNonEmpty(FindParam(paramIndex, "peralte", "h", "alto", "height"), FormatLengthParam(elem, elemType, BuiltInParameter.FAMILY_HEIGHT_PARAM)));
-                    Put(props, "Longitud", FirstNonEmpty(FindParam(paramIndex, "longitud", "largo", "length"), FormatBuiltinLength(elem, BuiltInParameter.INSTANCE_LENGTH_PARAM), FormatBuiltinLength(elem, BuiltInParameter.STRUCTURAL_FRAME_CUT_LENGTH)));
+                    Put(props, "Código", FirstNonEmpty(FindParam(instParams, typeParams, "codigo", "marca de tipo", "type mark", "marca", "mark"), typeName));
+                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "resistencia f'c", "resistencia"));
+                    Put(props, "Ancho", FirstNonEmpty(FindParam(instParams, typeParams, "ancho", "b", "width"), FormatLengthParam(elem, elemType, BuiltInParameter.FAMILY_WIDTH_PARAM)));
+                    Put(props, "Peralte", FirstNonEmpty(FindParam(instParams, typeParams, "peralte", "h", "alto", "height"), FormatLengthParam(elem, elemType, BuiltInParameter.FAMILY_HEIGHT_PARAM)));
+                    Put(props, "Longitud", FirstNonEmpty(FindParam(instParams, typeParams, "longitud", "largo", "length"), FormatBuiltinLength(elem, BuiltInParameter.INSTANCE_LENGTH_PARAM), FormatBuiltinLength(elem, BuiltInParameter.STRUCTURAL_FRAME_CUT_LENGTH)));
                     Put(props, "Nivel", levelName);
-                    Put(props, "Volumen", FirstNonEmpty(FindParam(paramIndex, "volumen", "volume"), FormatBuiltinVolume(elem)));
+                    Put(props, "Volumen", FirstNonEmpty(FindParam(instParams, typeParams, "volumen", "volume"), FormatBuiltinVolume(elem)));
                     break;
 
                 case BuiltInCategory.OST_Floors:
-                    // Losas macizas y losas aligeradas
                     bool isAligerada = combinedName.Contains("aligerad") || combinedName.Contains("vigueta") ||
-                                       !string.IsNullOrEmpty(FindParam(paramIndex, "tipo de aligerado", "volumen efectivo"));
+                                       !string.IsNullOrEmpty(FindParam(instParams, typeParams, "tipo de aligerado", "volumen efectivo"));
                     if (isAligerada)
-                        Put(props, "Tipo de aligerado", FirstNonEmpty(FindParam(paramIndex, "tipo de aligerado", "tipo"), typeName));
+                        Put(props, "Tipo de aligerado", FirstNonEmpty(FindParam(instParams, typeParams, "tipo de aligerado", "tipo"), typeName));
                     else
-                        Put(props, "Tipo", FirstNonEmpty(FindParam(paramIndex, "tipo"), typeName));
+                        Put(props, "Tipo", FirstNonEmpty(FindParam(instParams, typeParams, "tipo"), typeName));
 
-                    Put(props, "f'c", FindParam(paramIndex, "f'c", "fc", "resistencia f'c", "resistencia"));
-                    Put(props, "Espesor", FirstNonEmpty(FindParam(paramIndex, "espesor", "thickness"), FormatBuiltinLength(elem, BuiltInParameter.FLOOR_ATTR_THICKNESS_PARAM)));
+                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "resistencia f'c", "resistencia"));
+                    Put(props, "Espesor", FirstNonEmpty(FindParam(instParams, typeParams, "espesor", "thickness"), FormatBuiltinLength(elem, BuiltInParameter.FLOOR_ATTR_THICKNESS_PARAM)));
                     Put(props, "Nivel", levelName);
-                    Put(props, "Área", FirstNonEmpty(FindParam(paramIndex, "area", "área"), FormatBuiltinArea(elem)));
+                    Put(props, "Área", FirstNonEmpty(FindParam(instParams, typeParams, "area"), FormatBuiltinArea(elem)));
                     Put(props, isAligerada ? "Volumen efectivo" : "Volumen",
-                        FirstNonEmpty(FindParam(paramIndex, "volumen efectivo", "volumen de concreto", "volumen", "volume"), FormatBuiltinVolume(elem)));
+                        FirstNonEmpty(FindParam(instParams, typeParams, "volumen efectivo", "volumen de concreto", "volumen", "volume"), FormatBuiltinVolume(elem)));
                     break;
 
                 case BuiltInCategory.OST_Stairs:
                 case BuiltInCategory.OST_Ramps:
-                    // Escaleras de concreto / Rejillas y escaleras metálicas
-                    Put(props, "Tipo", FirstNonEmpty(FindParam(paramIndex, "tipo"), typeName));
+                    Put(props, "Tipo", FirstNonEmpty(FindParam(instParams, typeParams, "tipo"), typeName));
                     Put(props, "Material", matName);
-                    Put(props, "f'c", FindParam(paramIndex, "f'c", "fc", "resistencia f'c", "resistencia"));
-                    Put(props, "Dimensiones", FirstNonEmpty(FindParam(paramIndex, "dimensiones", "ancho", "width"), FormatBoundingDims(elem)));
+                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "resistencia f'c", "resistencia"));
+                    Put(props, "Dimensiones", FirstNonEmpty(FindParam(instParams, typeParams, "dimensiones", "ancho", "width"), FormatBoundingDims(cachedBbox)));
                     Put(props, "Nivel", levelName);
-                    Put(props, "Volumen", FirstNonEmpty(FindParam(paramIndex, "volumen", "volume"), FormatBuiltinVolume(elem)));
-                    Put(props, "Cantidad", FirstNonEmpty(FindParam(paramIndex, "cantidad", "count"), "1"));
+                    Put(props, "Volumen", FirstNonEmpty(FindParam(instParams, typeParams, "volumen", "volume"), FormatBuiltinVolume(elem)));
+                    Put(props, "Cantidad", FirstNonEmpty(FindParam(instParams, typeParams, "cantidad", "count"), "1"));
                     break;
 
                 default:
-                    // Cisterna, pozo sumidero, bases de equipos, rejillas metálicas u otros modelos genéricos
-                    Put(props, "Tipo", FirstNonEmpty(FindParam(paramIndex, "tipo"), typeName));
+                    // Cisterna, pozo sumidero, bases de equipos, rejillas metálicas (GenericModel / SpecialityEquipment / MechanicalEquipment)
+                    Put(props, "Tipo", FirstNonEmpty(FindParam(instParams, typeParams, "tipo"), typeName));
                     Put(props, "Material", matName);
-                    Put(props, "f'c", FindParam(paramIndex, "f'c", "fc", "resistencia f'c", "resistencia"));
-                    Put(props, "Dimensiones", FirstNonEmpty(FindParam(paramIndex, "dimensiones"), FormatBoundingDims(elem)));
+                    Put(props, "f'c", FindParam(instParams, typeParams, "f'c", "fc", "resistencia f'c", "resistencia"));
+                    Put(props, "Dimensiones", FirstNonEmpty(FindParam(instParams, typeParams, "dimensiones"), FormatBoundingDims(cachedBbox)));
                     Put(props, "Nivel", levelName);
-                    Put(props, "Volumen", FirstNonEmpty(FindParam(paramIndex, "volumen", "volume"), FormatBuiltinVolume(elem)));
+                    Put(props, "Volumen", FirstNonEmpty(FindParam(instParams, typeParams, "volumen", "volume"), FormatBuiltinVolume(elem)));
                     break;
             }
 
-            return props;
+            return props.Count > 0 ? props : null;
         }
 
-        private static Dictionary<string, string> BuildNormalizedParameterIndex(Element elem, ElementType elemType)
+        private static Dictionary<string, string> BuildFilteredParamIndex(ParameterSet set)
         {
-            var dict = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (set == null) return null;
+            Dictionary<string, string> dict = null;
 
-            void Ingest(ParameterSet set)
+            foreach (Parameter p in set)
             {
-                if (set == null) return;
-                foreach (Parameter p in set)
-                {
-                    if (p == null || !p.HasValue || p.Definition == null) continue;
-                    string key = NormalizeKey(p.Definition.Name);
-                    if (string.IsNullOrEmpty(key) || dict.ContainsKey(key)) continue;
+                if (p == null || p.Definition == null) continue;
+                string rawName = p.Definition.Name;
+                if (string.IsNullOrEmpty(rawName)) continue;
 
-                    string val = p.AsValueString();
+                string key = GetNormalizedKey(rawName);
+                // Filtrar por whitelist ANTES de consultar HasValue o AsValueString()
+                if (!_wantedKeys.Contains(key)) continue;
+                if (dict != null && dict.ContainsKey(key)) continue;
+                if (!p.HasValue) continue;
+
+                string val = null;
+                if (p.StorageType == StorageType.String)
+                {
+                    val = p.AsString();
+                }
+                else if (p.StorageType == StorageType.Integer)
+                {
+                    val = p.AsValueString();
                     if (string.IsNullOrWhiteSpace(val))
-                    {
-                        val = p.StorageType switch
-                        {
-                            StorageType.String => p.AsString(),
-                            StorageType.Integer => p.AsInteger().ToString(CultureInfo.InvariantCulture),
-                            StorageType.Double => p.AsDouble().ToString("F2", CultureInfo.InvariantCulture),
-                            _ => null
-                        };
-                    }
-                    if (!string.IsNullOrWhiteSpace(val))
-                    {
-                        dict[key] = val.Trim();
-                    }
+                        val = p.AsInteger().ToString(CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    val = p.AsValueString();
+                    if (string.IsNullOrWhiteSpace(val) && p.StorageType == StorageType.Double)
+                        val = p.AsDouble().ToString("F2", CultureInfo.InvariantCulture);
+                }
+
+                if (!string.IsNullOrWhiteSpace(val))
+                {
+                    dict ??= new Dictionary<string, string>(StringComparer.Ordinal);
+                    dict[key] = val.Trim();
                 }
             }
 
-            Ingest(elem.Parameters);
-            if (elemType != null) Ingest(elemType.Parameters);
             return dict;
         }
 
-        private static string NormalizeKey(string raw)
+        private static string GetNormalizedKey(string raw)
         {
-            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-            string formD = raw.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);
-            var sb = new StringBuilder(formD.Length);
-            foreach (char c in formD)
+            return _normNameCache.GetOrAdd(raw, static r =>
             {
-                if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
-                    sb.Append(c);
-            }
-            return sb.ToString().Normalize(NormalizationForm.FormC);
+                string formD = r.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);
+                var sb = new StringBuilder(formD.Length);
+                foreach (char c in formD)
+                {
+                    if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+                        sb.Append(c);
+                }
+                return sb.ToString().Normalize(NormalizationForm.FormC);
+            });
         }
 
-        private static string FindParam(Dictionary<string, string> index, params string[] candidates)
+        private static string FindParam(
+            Dictionary<string, string> instParams,
+            Dictionary<string, string> typeParams,
+            params string[] candidates)
         {
             foreach (string cand in candidates)
             {
-                string norm = NormalizeKey(cand);
-                if (index.TryGetValue(norm, out string val) && !string.IsNullOrWhiteSpace(val))
-                    return val;
+                string norm = GetNormalizedKey(cand);
+                if (instParams != null && instParams.TryGetValue(norm, out string iv) && !string.IsNullOrWhiteSpace(iv))
+                    return iv;
+                if (typeParams != null && typeParams.TryGetValue(norm, out string tv) && !string.IsNullOrWhiteSpace(tv))
+                    return tv;
             }
             return string.Empty;
         }
@@ -334,19 +396,14 @@ namespace RevitCDE.Plugin.Geometry
             return string.Empty;
         }
 
-        private static string FormatBoundingDims(Element elem)
+        private static string FormatBoundingDims(BoundingBoxXYZ bb)
         {
-            try
-            {
-                var bb = elem?.get_BoundingBox(null);
-                if (bb == null) return string.Empty;
-                double dx = (bb.Max.X - bb.Min.X) * FeetToMeters;
-                double dy = (bb.Max.Y - bb.Min.Y) * FeetToMeters;
-                double dz = (bb.Max.Z - bb.Min.Z) * FeetToMeters;
-                if (dx + dy + dz < 0.01) return string.Empty;
-                return $"{dx:F2} × {dy:F2} × {dz:F2} m";
-            }
-            catch { return string.Empty; }
+            if (bb == null) return string.Empty;
+            double dx = (bb.Max.X - bb.Min.X) * FeetToMeters;
+            double dy = (bb.Max.Y - bb.Min.Y) * FeetToMeters;
+            double dz = (bb.Max.Z - bb.Min.Z) * FeetToMeters;
+            if (dx + dy + dz < 0.01) return string.Empty;
+            return $"{dx:F2} × {dy:F2} × {dz:F2} m";
         }
     }
 }

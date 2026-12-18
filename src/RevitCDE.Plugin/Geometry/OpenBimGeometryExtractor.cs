@@ -143,6 +143,7 @@ namespace RevitCDE.Plugin.Geometry
             };
 
             var typeCache = new Dictionary<long, ElementType>();
+            var typeParamCache = new Dictionary<long, Dictionary<string, string>>();
             var matCache = new Dictionary<long, Material>();
 
             var collector = new FilteredElementCollector(doc)
@@ -174,13 +175,14 @@ namespace RevitCDE.Plugin.Geometry
                 // Calcular bounding box vertical en metros (Y-Up)
                 double minY = lvlElevMeters;
                 double maxY = lvlElevMeters;
+                BoundingBoxXYZ elemBb = null;
                 try
                 {
-                    var bb = elem.get_BoundingBox(null);
-                    if (bb != null)
+                    elemBb = elem.get_BoundingBox(null);
+                    if (elemBb != null)
                     {
-                        minY = Math.Round(bb.Min.Z * FeetToMeters, 3);
-                        maxY = Math.Round(bb.Max.Z * FeetToMeters, 3);
+                        minY = Math.Round(elemBb.Min.Z * FeetToMeters, 3);
+                        maxY = Math.Round(elemBb.Max.Z * FeetToMeters, 3);
                     }
                 }
                 catch { }
@@ -217,38 +219,36 @@ namespace RevitCDE.Plugin.Geometry
                     }
                 }
 
-                Dictionary<string, string> curatedProps = null;
-                try
-                {
-                    curatedProps = CuratedBimParameterExtractor.Extract(doc, elem, resolvedType, defaultMat, lvlName);
-                    if (curatedProps.Count == 0) curatedProps = null;
-                }
-                catch { }
-
                 int elemIdx = elementsMeta.Count;
-                var elemMeta = new ElementMeta
-                {
-                    Id = elem.Id.Value.ToString(CultureInfo.InvariantCulture),
-                    UniqueId = elem.UniqueId ?? string.Empty,
-                    Name = elem.Name ?? elem.Category.Name ?? "Elemento",
-                    Category = elem.Category.Name ?? catGroup,
-                    CatGroup = catGroup,
-                    Family = familyName,
-                    TypeName = typeName,
-                    LevelName = lvlName,
-                    LevelElevation = Math.Round(lvlElevMeters, 3),
-                    MinY = minY,
-                    MaxY = maxY,
-                    Props = curatedProps
-                };
-
                 int trianglesAdded = ExtractGeometryElement(
                     doc, geomElem, elem, defaultElemMatId, catGroup,
                     lvlName, lvlElevMeters, elemIdx, meshContainers, matCache, Transform.Identity, faceSnapshots);
 
                 if (trianglesAdded > 0)
                 {
-                    elementsMeta.Add(elemMeta);
+                    Dictionary<string, string> curatedProps = null;
+                    try
+                    {
+                        curatedProps = CuratedBimParameterExtractor.Extract(
+                            doc, elem, resolvedType, defaultMat, lvlName, elemBb, typeParamCache);
+                    }
+                    catch { }
+
+                    elementsMeta.Add(new ElementMeta
+                    {
+                        Id = elem.Id.Value.ToString(CultureInfo.InvariantCulture),
+                        UniqueId = elem.UniqueId ?? string.Empty,
+                        Name = elem.Name ?? elem.Category.Name ?? "Elemento",
+                        Category = elem.Category.Name ?? catGroup,
+                        CatGroup = catGroup,
+                        Family = familyName,
+                        TypeName = typeName,
+                        LevelName = lvlName,
+                        LevelElevation = Math.Round(lvlElevMeters, 3),
+                        MinY = minY,
+                        MaxY = maxY,
+                        Props = curatedProps
+                    });
                 }
             }
 
